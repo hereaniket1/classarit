@@ -142,8 +142,55 @@
 #editor.is-saving #editor-form {filter:blur(1.5px);opacity:.62;pointer-events:none;user-select:none;}
 
 .settings-card{margin-bottom:12px;padding:16px}.settings-card h3{font-size:1rem;margin:0}.settings-card-head,.workspace-settings-card,.settings-row{display:flex;align-items:center;justify-content:space-between;gap:14px}.settings-card-head{margin-bottom:10px}.workspace-settings-card{border-left:3px solid #2f74ff}.settings-list{border-top:1px solid #e5ebf4}.settings-row{padding:11px 0;border-bottom:1px solid #edf1f7}.settings-row:last-child{border-bottom:0}.settings-row>div:first-child{min-width:0}.settings-row strong,.settings-row small{display:block}.settings-row small{color:#6b7b93;margin-top:2px;overflow-wrap:anywhere}.settings-empty{margin:10px 0 0;color:#6b7b93}.executive-link{margin-bottom:6px}
+.workspace-main .student-roster-card {padding:8px 12px;}
+.workspace-main .student-roster-card .workspace-table {table-layout:fixed;}
+.workspace-main .student-roster-card .workspace-table th,
+.workspace-main .student-roster-card .workspace-table td {padding:8px 10px;}
+.workspace-main .student-roster-card .workspace-table th:nth-child(1) {width:32%;}
+.workspace-main .student-roster-card .workspace-table th:nth-child(2) {width:30%;}
+.workspace-main .student-roster-card .workspace-table th:nth-child(3) {width:38%;}
+.student-name-link,.student-name-static {display:inline-flex;align-items:flex-start;gap:5px;}
+.student-name-link {padding:0;border:0;background:transparent;color:#1f3d70;font-size:13px;font-weight:700;text-align:left;cursor:pointer;}
+.student-name-link:hover {color:#1d5fe9;text-decoration:underline;}
+.student-name-link:focus-visible {outline:2px solid #7ca3ff;outline-offset:3px;border-radius:4px;}
+.student-name-static {font-weight:700;color:#1f3d70;}
+.verification-icon {display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:0 0 16px;border-radius:50%;vertical-align:top;}
+.verification-icon .ui-icon {width:14px;height:14px;stroke-width:2.2;}
+.verification-icon.is-verified {color:#18824b;background:#e3f7eb;}
+.verification-icon.is-unverified {color:#8090a6;background:#f0f3f7;}
+.student-dob {display:block;margin-top:3px;color:#71809b;font-size:11px;}
+.student-roster-card .student-class-name {display:block;color:#2b4e7e;line-height:1.45;}
+.student-roster-card .student-class-name + .student-class-name {margin-top:2px;}
+.student-roster-card td:nth-child(2) span {display:block;line-height:1.35;overflow-wrap:anywhere;}
+.program-name-link,.program-name-static {display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px;}
+.program-name-link {padding:0;border:0;background:transparent;color:#1f3d70;text-align:left;cursor:pointer;}
+.program-name-link span {font-size:13px;font-weight:700;}
+.program-name-link small,.program-name-static small {font-size:12px;color:#71809b;}
+.program-name-link:hover {color:#1d5fe9;text-decoration:underline;}
+.program-name-link:focus-visible {outline:2px solid #7ca3ff;outline-offset:3px;border-radius:4px;}
+.program-name-static span {font-size:13px;font-weight:700;color:#1f3d70;}
+.workspace-main .workspace-table td:last-child .action-icon {margin-right:4px;}
 @media(max-width:700px){.settings-card-head,.workspace-settings-card,.settings-row{align-items:flex-start;flex-direction:column}.settings-row .row-actions,.workspace-settings-card .row-actions{width:100%}.settings-row .row-actions .btn,.workspace-settings-card .row-actions .btn{flex:1}}
 .editor-save-loader {display:none;position:absolute;inset:0;z-index:5;place-items:center;align-content:center;gap:8px;padding:20px;background:#ffffffc9;border-radius:inherit;color:#20314d;text-align:center;backdrop-filter:blur(3px);}
 #editor.is-saving .editor-save-loader {display:grid;}
 body.is-saving-data .workspace-main, body.is-saving-data .workspace-sidebar {pointer-events:none;}
 @media(max-width:480px){.save-overlay{padding:12px}.save-overlay-panel{min-width:0;width:100%;padding:18px}.editor-save-loader{padding:14px}}
+
+/* Schedule & attendance uses the same compact, table-like language as the roster pages. */
+.schedule-table-wrap {overflow:hidden;border:1px solid #dbe4ef;border-radius:14px;background:#fff;box-shadow:0 8px 24px #19355208;margin:8px 0 18px;}
+.schedule-table-head {display:grid;grid-template-columns:auto minmax(150px,1.1fr) minmax(180px,1.2fr) minmax(140px,.95fr) auto auto auto;align-items:center;gap:12px;padding:9px 14px;background:#f7f9fd;border-bottom:1px solid #e3eaf3;color:#718098;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;}
+.schedule-table-head span {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.schedule-table-wrap .schedule-stack {gap:0;margin:0;}
+.schedule-table-wrap .schedule-collapse {border:0!important;border-top:1px solid #e7edf5;border-radius:0!important;margin:0!important;box-shadow:none!important;background:#fff;}
+.schedule-table-wrap .schedule-collapse:first-child {border-top:0!important;}
+.schedule-table-wrap .schedule-collapse[open] {background:#fbfdff;}
+.schedule-table-wrap .schedule-summary {transition:background .16s ease,transform .16s ease;}
+.schedule-table-wrap .schedule-summary:hover {background:#f6f9ff;}
+.schedule-table-wrap .schedule-collapse[open] .schedule-summary {background:#f4f8ff;}
+.schedule-table-wrap .schedule-detail-body {animation:schedule-detail-reveal .24s ease both;}
+.schedule-actions .schedule-card-action {width:34px;height:34px;min-height:34px;padding:6px;}
+.schedule-actions .schedule-card-action .ui-icon {width:17px;height:17px;}
+@keyframes schedule-detail-reveal {from {opacity:0;transform:translateY(-5px);}to {opacity:1;transform:translateY(0);}}
+@media(max-width:1100px){.schedule-table-head{grid-template-columns:auto minmax(160px,1fr) minmax(180px,1fr) auto auto;}.schedule-table-head span:nth-child(4){grid-column:3/4;}.schedule-table-head span:nth-child(5),.schedule-table-head span:nth-child(6){display:none;}.schedule-table-head span:last-child{grid-column:5/6;justify-self:end;}}
+@media(max-width:900px){.schedule-table-head{display:none;}.schedule-table-wrap{border:0;background:transparent;box-shadow:none;overflow:visible;}.schedule-table-wrap .schedule-collapse{border:1px solid #dbe4ef!important;border-radius:12px!important;margin:9px 0!important;box-shadow:0 5px 16px #19355208!important;}.schedule-table-wrap .schedule-collapse[open]{border-color:#cbdcf7!important;}}
+@media(prefers-reduced-motion:reduce){.schedule-table-wrap .schedule-summary,.schedule-table-wrap .schedule-detail-body{animation:none;transition:none;}}

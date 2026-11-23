@@ -6,17 +6,17 @@ export const button = (label, action, id = "", kind = "outline-primary") =>
 const labeledButton = (label, action, id = "", kind = "outline-primary") =>
   `<button type="button" class="btn btn-sm btn-${kind} labeled-action" title="${esc(label)}" aria-label="${esc(label)}" data-action="${action}" data-id="${esc(id)}">${icon(action)}<span>${esc(label)}</span></button>`;
 const badge = (x) => `<span class="badge-soft">${esc(x)}</span>`;
-const verificationBadge = (student, compact = false) => {
+const verificationBadge = (student) => {
   const verified = Boolean(student.is_verified);
   const parent = student.verification_source === "PARENT_EMAIL";
   const detail = verified
     ? parent ? "Parent email verified" : "Student email verified"
     : parent ? "Parent email is not verified" : "Student email is not verified";
-  return `<span class="verification-badge ${verified ? "is-verified" : "is-unverified"}" title="${esc(detail)}">${verified ? "Verified" : "Unverified"}</span>${compact ? "" : `<small class="student-verification-note">${esc(detail)}</small>`}`;
+  return `<span class="verification-icon ${verified ? "is-verified" : "is-unverified"}" title="${esc(detail)}" aria-label="${esc(detail)}">${icon(verified ? "check" : "close")}</span>`;
 };
-const table = (heads, rows, empty = "Nothing here yet.") =>
+const table = (heads, rows, empty = "Nothing here yet.", className = "") =>
   rows.length
-    ? `<div class="workspace-card table-scroll" tabindex="0" role="region" aria-label="Scrollable table"><table class="workspace-table"><thead><tr>${heads.map((x) => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
+    ? `<div class="workspace-card table-scroll ${className}" tabindex="0" role="region" aria-label="Scrollable table"><table class="workspace-table"><thead><tr>${heads.map((x) => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
     : `<div class="workspace-card empty">${esc(empty)}</div>`;
 export function render(s, tab) {
   const owner = s.roles.includes("OWNER"),
@@ -102,52 +102,59 @@ export function render(s, tab) {
       ) +
       table(
         ["Name", "Activity", "Format", "Teachers", "Enrollment", ""],
-        s.programs.map((p) => [
-          `${esc(p.name)}<div class="subtext">${esc(p.level || "All levels")}</div>`,
-          esc(name(s.activities, p.activity_id)),
-          badge(p.program_kind) + " " + badge(p.default_delivery_mode),
-          esc(
-            s.program_teachers
-              .filter((t) => t.program_id === p.id)
-              .map((t) => name(s.members, t.membership_id))
-              .join(", "),
-          ),
-          `${s.enrollments.filter((e) => e.program_id === p.id && e.status === "ACTIVE").length} / ${p.capacity}`,
-          (manager ? labeledButton("Edit", "edit-program", p.id) : "") + (p.program_kind === "COURSE" && p.status === "ACTIVE" ? labeledButton("Add student", "class-student", p.id) + labeledButton(p.student_discoverable ? "Listed in search" : "List in student search", "discovery", p.id) : ""),
-        ]),
+        s.programs.map((p) => {
+          const className = manager
+            ? `<button type="button" class="program-name-link" data-action="edit-program" data-id="${esc(p.id)}" title="View and edit class details"><span>${esc(p.name)}</span><small>${esc(p.level || "All levels")}</small></button>`
+            : `<span class="program-name-static"><span>${esc(p.name)}</span><small>${esc(p.level || "All levels")}</small></span>`;
+          const actions = p.program_kind === "COURSE" && p.status === "ACTIVE"
+            ? `${manager ? button("Add student", "class-student", p.id) : ""}${manager ? button(p.student_discoverable ? "Listed in search" : "List in student search", "discovery", p.id) : ""}`
+            : "";
+          return [
+            className,
+            esc(name(s.activities, p.activity_id)),
+            badge(p.program_kind) + " " + badge(p.default_delivery_mode),
+            esc(
+              s.program_teachers
+                .filter((t) => t.program_id === p.id)
+                .map((t) => name(s.members, t.membership_id))
+                .join(", "),
+            ),
+            `${s.enrollments.filter((e) => e.program_id === p.id && e.status === "ACTIVE").length} / ${p.capacity}`,
+            actions,
+          ];
+        }),
         "No classes yet.",
       )
     );
   if (tab === "students")
     return (
-      head(
-        "Students",
-        manager ? button("Add student", "student", "", "primary") : "",
-      ) +
+      head("Students") +
       table(
-        ["Student", "Contact", "Guardian", "Classes", ""],
+        ["Student", "Contact", "Classes"],
         s.students.map((st) => {
-          const g = s.guardians.find((g) =>
-            s.student_guardians.some(
-              (l) => l.student_id === st.id && l.guardian_id === g.id,
-            ),
-          );
+          const activeClasses = s.enrollments
+            .filter((e) => e.student_id === st.id && e.status === "ACTIVE")
+            .map((e) => name(s.programs, e.program_id))
+            .filter((className) => className !== "—");
+          const studentLabel = `${esc(st.full_name)}${verificationBadge(st)}`;
+          const studentName = manager
+            ? `<button type="button" class="student-name-link" data-action="edit-student" data-id="${esc(st.id)}" title="Edit student details">${studentLabel}</button>`
+            : `<span class="student-name-static">${studentLabel}</span>`;
           return [
-            `<span class="student-name-with-status"><span>${esc(st.full_name)}</span>${verificationBadge(st)}</span>${st.date_of_birth ? `<small class="student-verification-note">Born ${esc(st.date_of_birth)}</small>` : ""}`,
-            `${esc(st.email)}<br>${esc(st.phone)}`,
-            g
-              ? `${esc(g.full_name)}<div class="subtext">${esc(g.phone || g.email)}</div>`
-              : "—",
-            s.enrollments
-              .filter((e) => e.student_id === st.id)
-              .map(
-                (e) =>
-                  `${esc(name(s.programs, e.program_id))} ${badge(e.status)} ${manager && e.status === "ACTIVE" ? button("End", "end-enrollment", e.id) : ""}`,
-              )
-              .join("<br>"),
-            manager ? button("Edit", "edit-student", st.id) : "",
+            `${studentName}${st.date_of_birth ? `<small class="student-dob">Born ${esc(st.date_of_birth)}</small>` : ""}`,
+            [st.email, st.phone]
+              .filter(Boolean)
+              .map((value) => `<span>${esc(value)}</span>`)
+              .join("") || '<span class="subtext">No contact details</span>',
+            activeClasses.length
+              ? activeClasses
+                  .map((className) => `<span class="student-class-name">${esc(className)}</span>`)
+                  .join("")
+              : '<span class="subtext">No active classes</span>',
           ];
         }),
+        "No students yet.",
+        "student-roster-card",
       )
     );
   if (tab === "venues")
@@ -279,7 +286,7 @@ export function render(s, tab) {
     const now = new Date();
     const historyIncluded = Boolean(s.history_included);
     const actionButton = (label, action, id = "", kind = "outline-primary") =>
-      `<button type="button" class="btn btn-sm btn-${kind} labeled-action schedule-card-action" title="${esc(label)}" aria-label="${esc(label)}" data-action="${esc(action)}" data-id="${esc(id)}">${icon(action === "cancel" || action === "disable-series" ? "close" : action === "edit-series" ? "edit" : action)}<span>${esc(label)}</span></button>`;
+      `<button type="button" class="btn btn-sm btn-${kind} action-icon schedule-card-action" title="${esc(label)}" aria-label="${esc(label)}" data-action="${esc(action)}" data-id="${esc(id)}">${icon(action === "cancel" || action === "disable-series" ? "close" : action === "edit-series" ? "edit" : action)}</button>`;
     const peopleFor = (sessions) => {
       const ids = new Set(sessions.map((ss) => ss.id));
       const rows = s.participants.filter(
@@ -443,19 +450,20 @@ export function render(s, tab) {
     const cancelledOccurrences = [...cancelledEdited, ...cancelledOneOff];
     const historyAction = `<button type="button" class="btn btn-outline-primary labeled-action" data-schedule-history="${historyIncluded ? "false" : "true"}" title="${historyIncluded ? "Show active schedules only" : "Fetch previous recurring and one-time schedules"}">${icon(historyIncluded ? "check" : "makeup")}<span>${historyIncluded ? "Show active only" : "View previous schedules"}</span></button>`;
     const scheduleHeader = `<div class="section-heading schedule-page-heading"><h2 class="schedule-page-title">Schedule &amp; attendance</h2></div><div class="section-actions-inline schedule-history-actions">${historyAction}</div>`;
+    const scheduleList = (cards) => `<div class="schedule-table-wrap"><div class="schedule-table-head" aria-hidden="true"><span></span><span>Schedule</span><span>When</span><span>Students</span><span>Status</span><span>Remaining</span><span>Actions</span></div><div class="schedule-stack">${cards}</div></div>`;
     const body =
-      (activeSeriesCards ? head("Recurring schedules") + `<div class="schedule-stack">${activeSeriesCards}</div>` : "") +
+      (activeSeriesCards ? head("Recurring schedules") + scheduleList(activeSeriesCards) : "") +
       (edited.length
-        ? head("Custom changes from recurring schedules") + `<div class="schedule-stack">${edited.map((ss) => occurrenceCard(ss, "Custom occurrence")).join("")}</div>`
+        ? head("Custom changes from recurring schedules") + scheduleList(edited.map((ss) => occurrenceCard(ss, "Custom occurrence")).join(""))
         : "") +
       (oneOff.length
-        ? head("One-time sessions") + `<div class="schedule-stack">${oneOff.map((ss) => occurrenceCard(ss)).join("")}</div>`
+        ? head("One-time sessions") + scheduleList(oneOff.map((ss) => occurrenceCard(ss)).join(""))
         : "") +
       (historyIncluded && disabledSeriesCards
-        ? head("Previous recurring schedules") + `<div class="schedule-stack muted-schedule-stack">${disabledSeriesCards}</div>`
+        ? head("Previous recurring schedules") + `<div class="muted-schedule-stack">${scheduleList(disabledSeriesCards)}</div>`
         : "") +
       (historyIncluded && cancelledOccurrences.length
-        ? head("Previous one-time or custom sessions") + `<div class="schedule-stack muted-schedule-stack">${cancelledOccurrences.map((ss) => occurrenceCard(ss)).join("")}</div>`
+        ? head("Previous one-time or custom sessions") + `<div class="muted-schedule-stack">${scheduleList(cancelledOccurrences.map((ss) => occurrenceCard(ss)).join(""))}</div>`
         : "") +
       (!activeSeriesCards && !edited.length && !oneOff.length && (!historyIncluded || (!disabledSeriesCards && !cancelledOccurrences.length))
         ? `<section class="workspace-card empty">${historyIncluded ? "No schedules found." : "No active schedules right now. Use View previous schedules to fetch older or cancelled items."}</section>`
