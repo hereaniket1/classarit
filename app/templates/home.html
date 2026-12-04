@@ -5,47 +5,39 @@
 <main class="landing">
   <section class="landing-hero" aria-labelledby="landing-title">
     <div class="hero-copy">
-      <p class="landing-eyebrow">TEACH <span>·</span> ORGANIZE <span>·</span> GROW</p>
-      <h1 id="landing-title">A calmer way to<br><span>run your classes.</span></h1>
-      <p class="hero-description">Classarit helps organization owners and independent teachers manage students, teachers, schedules, assignments and payments in one place.</p>
+      <p class="landing-eyebrow">ONE SPACE FOR EVERY CLASS</p>
+      <h1 id="landing-title">Learn, teach, and<br><span>grow together.</span></h1>
+      <p class="hero-description">From one-to-one lessons to thriving institutes, Classarit brings students and educators together to manage schedules, learning materials, and progress across every kind of class.</p>
       <div class="hero-actions">
         {% if invite_request_enabled %}<a class="btn btn-primary btn-lg" href="/login#invitation" data-request-invitation>Request an invite <span aria-hidden="true">→</span></a>{% else %}<a class="btn btn-primary btn-lg" href="/login#signup" data-signup>Sign up <span aria-hidden="true">→</span></a>{% endif %}
-        <a class="btn btn-outline-primary btn-lg" href="#features">Explore features</a>
+        <a class="btn btn-outline-primary btn-lg" href="#for-organizations">Explore solutions</a>
       </div>
       <ul class="hero-trust" aria-label="Early access details">
         <li>{{ 'Invitation-only testing' if invite_request_enabled else 'Early access signup' }}</li><li>Add students later</li><li>Built with teacher feedback</li>
       </ul>
     </div>
-    <div class="sprite-crop hero-art" aria-label="Female teacher using Classarit on a laptop" role="img"><img src="/static/landing-reference.png" alt=""></div>
+    <div class="sprite-crop hero-art" aria-label="Animated female teacher using Classarit calendar dashboard" role="img"><img src="/static/landing-calendar-hero.png" alt=""></div>
   </section>
 
-  <section class="role-grid" id="for-teachers" aria-label="Classarit for every role">
-    <article class="role-card organization-card">
-      <div class="role-card-heading"><div class="sprite-crop role-art role-art-organization" aria-hidden="true"><img src="/static/landing-reference.png" alt=""></div><div><span class="role-icon">{{ icon('workspaces') }}</span><h2>For organization owners</h2><p>Run multiple programs and people from one central place.</p></div></div>
-      <ul><li>Set up workspaces for piano, dance, sports, math, science and more.</li><li>Add/remove admins and operators</li><li>Add/remove teachers and students</li><li>Monitor workspace dashboards</li><li>Manage payments (coming soon)</li></ul>
-    </article>
-    <article class="role-card teacher-card">
-      <div class="role-card-heading"><div class="sprite-crop role-art role-art-teacher" aria-hidden="true"><img src="/static/landing-reference.png" alt=""></div><div><span class="role-icon">{{ icon('teachers') }}</span><h2>For independent teachers</h2><p>Everything you need to run your teaching from one place.</p></div></div>
-      <ul><li>Create one workspace and run teaching from one place</li><li>Add/remove students</li><li>Schedule classes and manage schedules</li><li>Get notified about upcoming classes, cancellations and pending payments</li><li>Share assignments and learning materials</li></ul>
-    </article>
-    <article class="role-card student-card">
-      <div class="role-card-heading"><div class="sprite-crop role-art role-art-student" aria-hidden="true"><img src="/static/landing-reference.png" alt=""></div><div><span class="role-icon">{{ icon('students') }}</span><h2>For students</h2><p>Stay organized and keep learning with ease.</p></div></div>
-      <ul><li>View upcoming schedules</li><li>Get notified about upcoming classes or cancellations</li><li>Review assignments online</li><li>Practice and revisit learning materials</li><li>Future AI help, recommendations and course-based guidance</li></ul>
-    </article>
+  <section class="use-case-strip" aria-label="Who Classarit is built for">
+    <span class="use-case-label">BUILT FOR</span>
+    <div class="use-case-items" aria-label="Class types supported"><span><b aria-hidden="true">🎵</b>Music</span><span><b aria-hidden="true">💃</b>Dance</span><span><b aria-hidden="true">⚽</b>Sports</span><span><b aria-hidden="true">🌐</b>Languages</span><span><b aria-hidden="true">🔬</b>STEM &amp; coding</span><span><b aria-hidden="true">🎨</b>Art &amp; creative</span><span><b aria-hidden="true">🧰</b>Hands-on workshops</span></div>
   </section>
 
-  <section class="feature-band available-band" id="features" aria-labelledby="available-title">
-    <div class="band-intro"><span class="status-dot"></span><div><h2 id="available-title">Available now</h2><p>Core features to help you organize and teach today.</p></div></div>
-    <div class="feature-tiles">
-      {% for glyph,label in [('students','Student management'),('teachers','Teacher management'),('calendar','Class scheduling'),('reporting','Workspace dashboards'),('classes','Materials & assignments'),('default','Notifications')] %}<div class="feature-tile"><span>{{ icon(glyph) }}</span><strong>{{ label }}</strong></div>{% endfor %}
-    </div>
-  </section>
-
-  <section class="feature-band coming-band" id="coming-next" aria-labelledby="coming-title">
-    <div class="band-intro"><span class="coming-mark" aria-hidden="true">◷</span><div><h2 id="coming-title">Coming next</h2><p>Exciting features on the way based on your feedback.</p></div></div>
-    <div class="feature-tiles">
-      {% for glyph,label in [('▣','Payments & invoices'),('♙','Student portal enhancements'),('◎','Practice tools'),('✦','AI learning help'),('★','Recommendations'),('↗','Progress tracking')] %}<div class="feature-tile"><span class="text-glyph">{{ glyph }}</span><strong>{{ label }}</strong></div>{% endfor %}
-    </div>
+  <section class="role-grid" aria-label="Classarit for every role">
+    {% for audience in audiences.values() %}
+    <article class="role-card {{ audience.kind }}-card" id="for-{{ audience.slug }}" style="--role-order: {{ loop.index0 }}">
+      <div class="role-card-heading">
+        <div class="sprite-crop role-art role-art-{{ audience.kind }}" aria-hidden="true">
+          {% if audience.kind == 'student' %}<img class="student-character student-character-boy" src="/static/character-student-boy.png" alt=""><img class="student-character student-character-girl" src="/static/character-student-girl.png" alt="">{% else %}<img src="{{ audience.image }}" alt="">{% endif %}
+        </div>
+        <div><span class="role-icon">{{ icon(audience.icon) }}</span><h2>{{ audience.title }}</h2><p>{{ audience.summary }}</p></div>
+      </div>
+      <p class="role-card-description">{{ audience.description }}</p>
+      <ul>{% for item in audience.home_bullets %}<li>{{ item }}</li>{% endfor %}</ul>
+      <a class="role-card-more" href="/for-{{ audience.slug }}">Know more <span aria-hidden="true">→</span></a>
+    </article>
+    {% endfor %}
   </section>
 
   <section class="landing-cta" aria-label="Early access and support">

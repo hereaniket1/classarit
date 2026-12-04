@@ -1,0 +1,30 @@
+{% extends "public_base.html" %}
+{% block title %}Pricing — Classarit{% endblock %}
+{% block body_class %}public-page pricing-page{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/pricing.css?v=pricing-20261127">{% endblock %}
+{% block content %}
+<main class="pricing-main">
+  <section class="pricing-section pricing-plans-section" id="teacher-plans" aria-labelledby="teacher-plans-title">
+    <div class="pricing-section-heading"><div><p class="pricing-kicker">FOR INDEPENDENT TEACHERS</p><h2 id="teacher-plans-title">Grow at your own pace</h2></div><a class="pricing-faq-link" href="/faq">Questions? Read the FAQs →</a></div>
+    <div class="pricing-grid">
+      {% for plan in plans %}
+      <article class="pricing-card{% if plan.highlight %} is-{{ plan.highlight }}{% endif %}{% if not plan.invitation_only %} is-paused{% endif %}">
+        {% if plan.highlight %}<span class="pricing-ribbon">{% if plan.highlight == 'recommended' %}Recommended{% elif plan.highlight == 'beta' %}Invitation only{% else %}Start here{% endif %}</span>{% endif %}
+        <div class="pricing-card-top"><h3>{{ plan.name }}</h3>{% if plan.highlight == 'free' %}<span class="pricing-badge">Always available</span>{% elif plan.invitation_only %}<span class="pricing-badge">Beta access</span>{% endif %}</div>
+        <p class="pricing-limit">{{ plan.limit }}</p>
+        <div class="pricing-price">{% if plan.invitation_only %}<strong>Included</strong>{% elif plan.price is none %}<strong>Contact us</strong>{% else %}<strong>₹{{ plan.price }}</strong><span>/ month</span>{% endif %}</div>
+        {% if not plan.invitation_only %}<p class="pricing-paused-note">Available after beta</p>{% endif %}
+        <ul>{% for feature in plan.features %}<li><span aria-hidden="true">✓</span>{{ feature }}</li>{% endfor %}</ul>
+        {% if plan.invitation_only %}<a class="btn btn-primary pricing-cta" href="/login#invitation" data-request-invitation>Request an invitation</a>{% elif plan.id == 'ENTERPRISE' %}<a class="btn btn-outline-primary pricing-cta" href="mailto:support@classarit.com?subject=Classarit%20Enterprise%20pricing">Contact us</a>{% else %}<a class="btn btn-outline-primary pricing-cta" href="/login?plan={{ plan.id|lower }}#signup" data-signup>Subscribe</a>{% endif %}
+      </article>
+      {% endfor %}
+    </div>
+    <p class="pricing-footnote">Regular plan pricing is paused during the invitation-only beta. No payment is taken here.</p>
+  </section>
+
+  <section class="pricing-audience-grid" aria-label="Who Classarit is for">
+    <article class="audience-card audience-students"><p class="pricing-kicker">FOR STUDENTS AND PARENTS</p><h2>Students Always Learn for Free.</h2><p>Registered classes, schedules and learning updates stay free. No subscription. No hidden fees.</p><ul><li>Classes and schedules</li><li>Attendance and assignments</li><li>Materials and announcements</li><li>Learning history</li></ul><small>Parents get free access to linked children’s updates.</small></article>
+    <article class="audience-card audience-institute"><p class="pricing-kicker">FOR EDUCATIONAL INSTITUTES</p><h2>Running an institute?</h2><p>Bring teachers, batches and administration together in one workspace.</p><ul><li>Multiple teachers and batches</li><li>Central student management</li><li>Attendance and reporting</li></ul><a class="btn btn-outline-primary" href="mailto:support@classarit.com?subject=Classarit%20Institute%20pricing">Contact us for institute pricing</a></article>
+  </section>
+</main>
+{% endblock %}

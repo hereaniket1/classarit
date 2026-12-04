@@ -1,0 +1,10 @@
+{% extends "public_base.html" %}
+{% block title %}FAQs — Classarit{% endblock %}
+{% block body_class %}public-page pricing-page faq-page{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/pricing.css?v=pricing-20261127">{% endblock %}
+{% block content %}
+<main class="pricing-main faq-main">
+  <section class="pricing-hero pricing-hero-compact" aria-labelledby="faq-title"><p class="pricing-eyebrow">CLASSARIT · ANSWERS</p><h1 id="faq-title">Frequently asked<br><span>questions.</span></h1><p class="pricing-lede">A quick guide to plans, students, parents and early access.</p></section>
+  <section class="faq-section faq-page-section" aria-labelledby="faq-list-title"><div class="pricing-section-heading"><div><p class="pricing-kicker">GOOD TO KNOW</p><h2 id="faq-list-title">Your questions, answered</h2></div><a class="pricing-faq-link" href="/pricing">Back to pricing →</a></div><div class="faq-list">{% for question, answer in faqs %}<details><summary>{{ question }}<span aria-hidden="true">+</span></summary><p>{{ answer }}</p></details>{% endfor %}</div></section>
+</main>
+{% endblock %}

@@ -1,0 +1,38 @@
+{% extends "public_base.html" %}
+{% from "components/icons.html" import icon %}
+{% block title %}{{ audience.title }} · Classarit{% endblock %}
+{% block body_class %}public-page landing-page audience-page{% endblock %}
+{% block content %}
+<main class="landing audience-content">
+  <section class="audience-hero role-card {{ audience.kind }}-card" aria-labelledby="audience-title">
+    <div class="audience-hero-copy">
+      <p class="landing-eyebrow">{{ audience.label }}</p>
+      <h1 id="audience-title">{{ audience.title }}</h1>
+      <h2>{{ audience.summary }}</h2>
+      <p>{{ audience.description }}</p>
+      <div class="audience-actions">
+        {% if invite_request_enabled %}<a class="btn btn-primary" href="/login#invitation" data-request-invitation>Request an invite <span aria-hidden="true">→</span></a>{% else %}<a class="btn btn-primary" href="/login#signup" data-signup>Get started <span aria-hidden="true">→</span></a>{% endif %}
+      </div>
+    </div>
+    <div class="audience-hero-art sprite-crop role-art-{{ audience.kind }}" aria-hidden="true">
+      {% if audience.kind == 'student' %}<img class="student-character student-character-boy" src="/static/character-student-boy.png" alt=""><img class="student-character student-character-girl" src="/static/character-student-girl.png" alt="">{% else %}<img src="{{ audience.image }}" alt="">{% endif %}
+    </div>
+  </section>
+
+  <section class="audience-details" aria-label="How Classarit helps">
+    {% for section in audience.sections %}
+    <article class="audience-panel" style="--panel-order: {{ loop.index0 }}">
+      <span class="audience-panel-icon">{{ icon(audience.icon) }}</span>
+      <div><h2>{{ section.title }}</h2><p>{{ section.description }}</p>
+        <ul>{% for point in section.points %}<li>{{ point }}</li>{% endfor %}</ul>
+      </div>
+    </article>
+    {% endfor %}
+  </section>
+
+  <section class="audience-bottom-cta">
+    <div><h2>Make room for more learning.</h2><p>Bring the people and details behind your classes into one place.</p></div>
+    <div class="audience-actions">{% if invite_request_enabled %}<a class="btn btn-primary" href="/login#invitation" data-request-invitation>Request an invite →</a>{% else %}<a class="btn btn-primary" href="/login#signup" data-signup>Get started →</a>{% endif %}</div>
+  </section>
+</main>
+{% endblock %}
