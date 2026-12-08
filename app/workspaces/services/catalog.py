@@ -149,68 +149,41 @@ def venue(a, p):
     return row
 
 
-def _verified_user_id(a, email):
+def reject_existing_teacher_or_student_email(a, email, student_id=None):
     email = (email or "").strip().lower()
     if not email:
-        return None
-    row = a.db.first(
-        """SELECT e.app_user_id FROM {s}.user_emails e
-        JOIN {s}.app_users u ON u.id=e.app_user_id
-        WHERE lower(e.email::text)=:email AND e.verified_at IS NOT NULL
-          AND u.status='ACTIVE' ORDER BY e.is_primary DESC LIMIT 1""",
-        email=email,
-    )
-    return row["app_user_id"] if row else None
-
-
-def _student_link_id(a, email, student_id=None):
-    user_id = _verified_user_id(a, email)
-    if not user_id:
-        return None
-    existing = a.db.first(
-        """SELECT id FROM {s}.students
-        WHERE workspace_id=:w AND linked_user_id=:u
-          AND (CAST(:student_id AS uuid) IS NULL OR id<>CAST(:student_id AS uuid))
-        LIMIT 1""",
-        w=a.id,
-        u=user_id,
-        student_id=str(student_id) if student_id else None,
-    )
-    return None if existing else user_id
+        return
+    existing = a.db.first("""SELECT 1 WHERE EXISTS (
+          SELECT 1 FROM {s}.user_emails e
+          JOIN {s}.app_users u ON u.id=e.app_user_id
+          WHERE lower(e.email::text)=:email AND (
+            u.account_type IN ('STUDENT','INDIVIDUAL') OR EXISTS (
+              SELECT 1 FROM {s}.workspace_memberships m
+              JOIN {s}.membership_roles mr ON mr.workspace_id=m.workspace_id AND mr.membership_id=m.id
+              WHERE m.user_id=u.id AND m.status='ACTIVE' AND mr.role='TEACHER'
+            )
+          )
+        ) OR EXISTS (
+          SELECT 1 FROM {s}.students st WHERE st.status='ACTIVE'
+            AND lower(btrim(st.email))=:email
+            AND (CAST(:student_id AS uuid) IS NULL OR st.id<>CAST(:student_id AS uuid))
+        )""", email=email, student_id=str(student_id) if student_id else None)
+    if existing:
+        raise HTTPException(409,
+            "This email is already in use by a Classarit teacher or student. "
+            "It cannot be added or linked as a new student.")
 
 
 def student(a, p):
-    a.allow(*MANAGERS)
+    a.allow(*MANAGERS, "TEACHER")
     return create_student_record(a, p)
 
 
 def create_student_record(a, p):
     """Internal writer, after the caller authorizes the target workspace/class."""
-    fields = p.model_dump(
-        exclude={"guardian_name", "guardian_email", "guardian_phone"}
-    )
-    fields["linked_user_id"] = _student_link_id(a, p.email)
-    row = a.db.insert(
-        "students",
-        workspace_id=a.id,
-        **fields,
-    )
-    if p.guardian_name:
-        guardian = a.db.insert(
-            "guardians",
-            workspace_id=a.id,
-            full_name=p.guardian_name,
-            email=p.guardian_email,
-            phone=p.guardian_phone,
-            linked_user_id=_verified_user_id(a, p.guardian_email),
-        )
-        a.db.execute(
-            "INSERT INTO {s}.student_guardians(workspace_id,student_id,guardian_id,relationship,is_primary) VALUES (:w,:s,:g,'GUARDIAN',true)",
-            w=a.id,
-            s=row["id"],
-            g=guardian["id"],
-        )
-    return row
+    fields = p.model_dump()
+    reject_existing_teacher_or_student_email(a, p.email)
+    return a.db.insert("students", workspace_id=a.id, **fields)
 
 
 def program(a, p):
@@ -420,9 +393,11 @@ def enroll_student(a, prog, p):
 
 def update_student(a, student_id, p):
     a.allow(*MANAGERS)
-    a.db.get("students", a.id, student_id)
-    fields = p.model_dump(exclude={"guardian_name", "guardian_email", "guardian_phone"})
-    fields["linked_user_id"] = _student_link_id(a, p.email, student_id)
+    existing = a.db.get("students", a.id, student_id)
+    if existing.get('linked_user_id'):
+        raise HTTPException(403, "This student's profile is managed by the student. Ask them to update it from their account.")
+    reject_existing_teacher_or_student_email(a, p.email, student_id=student_id)
+    fields = p.model_dump()
     a.db.execute(
         "UPDATE {s}.students SET "
         + ",".join(f"{k}=:{k}" for k in fields)
@@ -431,37 +406,6 @@ def update_student(a, student_id, p):
         id=student_id,
         **fields,
     )
-    guardian = a.db.first(
-        "SELECT guardian_id FROM {s}.student_guardians WHERE workspace_id=:w AND student_id=:st AND is_primary",
-        w=a.id,
-        st=student_id,
-    )
-    if p.guardian_name:
-        if guardian:
-            a.db.execute(
-                "UPDATE {s}.guardians SET full_name=:n,email=:e,phone=:p,linked_user_id=:u WHERE workspace_id=:w AND id=:id",
-                n=p.guardian_name,
-                e=p.guardian_email,
-                p=p.guardian_phone,
-                u=_verified_user_id(a, p.guardian_email),
-                w=a.id,
-                id=guardian["guardian_id"],
-            )
-        else:
-            row = a.db.insert(
-                "guardians",
-                workspace_id=a.id,
-                full_name=p.guardian_name,
-                email=p.guardian_email,
-                phone=p.guardian_phone,
-                linked_user_id=_verified_user_id(a, p.guardian_email),
-            )
-            a.db.execute(
-                "INSERT INTO {s}.student_guardians(workspace_id,student_id,guardian_id,relationship,is_primary) VALUES (:w,:st,:g,'GUARDIAN',true)",
-                w=a.id,
-                st=student_id,
-                g=row["id"],
-            )
     return a.db.get("students", a.id, student_id)
 
 

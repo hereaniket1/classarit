@@ -1,5 +1,5 @@
 import { esc } from "./api.js?v=global-loading-20260930";
-import { icon } from "./icons.js?v=global-loading-20260930";
+import { icon } from "./icons.js?v=workspace-payments-20261127";
 import { renderAgendaCalendar, renderCalendar } from "./calendar.js?v=global-loading-20260930";
 export const button = (label, action, id = "", kind = "outline-primary") =>
   `<button type="button" class="btn btn-sm btn-${kind} action-icon" title="${esc(label)}" aria-label="${esc(label)}" data-action="${action}" data-id="${esc(id)}">${icon(action)}</button>`;
@@ -35,6 +35,11 @@ export function render(s, tab) {
       dateStyle: "medium",
       timeStyle: "short",
     });
+  const priceLabel = (p) => {
+    if (!p || p.pricing_type === "FREE" || p.price_amount == null) return "Free";
+    const unit = { PER_CLASS: "per class", MONTHLY: "per month", PACKAGE: "package" }[p.pricing_type] || "";
+    return `${p.currency || s.workspace.currency || ""} ${Number(p.price_amount).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ${unit}`.trim();
+  };
   const head = (title, actions = "") =>
     `<div class="section-heading"><h2>${title}</h2></div>${actions ? `<div class="section-actions-inline">${actions}</div>` : ""}`;
   const sessionLocation = (ss) =>
@@ -83,6 +88,15 @@ export function render(s, tab) {
       )
       .join("")}</div>`;
   };
+  if (tab === "notifications") {
+    const rows = s.notifications || [];
+    const notificationRows = rows.map((item) => {
+      const url = `/notifications/${encodeURIComponent(item.id)}`;
+      return `<a class="notification-item${item.is_read ? "" : " is-unread"}" href="${url}" data-notification-read="${item.is_read ? "true" : "false"}"><strong>${esc(item.title)}</strong><span>${esc(item.body || "")}</span><time datetime="${esc(item.created_at || "")}">${esc(item.created_at ? time(item.created_at) : "")}</time><span class="notification-open-hint">Open details →</span></a>`;
+    }).join("");
+    return head("Notifications") +
+      `<section class="workspace-card notification-page-card"><div class="notification-page-tabs"><button type="button" class="active" data-notification-filter="all">All</button><button type="button" data-notification-filter="unread">Unread</button><button type="button" data-notification-filter="read">Read</button><button type="button" id="workspace-notifications-read-all"${s.unread_notifications ? "" : " disabled"}>Mark all read</button></div><div class="notification-page-list">${notificationRows}</div><p class="notification-empty notification-filter-empty"${rows.length ? " hidden" : ""}>No notifications here.</p></section>`;
+  }
   if (tab === "dashboard") return head("Dashboard") + renderAgendaCalendar(s);
 
   if (tab === "calendar") return renderCalendar(s);
@@ -101,13 +115,13 @@ export function render(s, tab) {
           : "",
       ) +
       table(
-        ["Name", "Activity", "Format", "Teachers", "Enrollment", ""],
+        ["Name", "Activity", "Format", "Teachers", "Price", "Enrollment", ""],
         s.programs.map((p) => {
           const className = manager
             ? `<button type="button" class="program-name-link" data-action="edit-program" data-id="${esc(p.id)}" title="View and edit class details"><span>${esc(p.name)}</span><small>${esc(p.level || "All levels")}</small></button>`
             : `<span class="program-name-static"><span>${esc(p.name)}</span><small>${esc(p.level || "All levels")}</small></span>`;
-          const actions = p.program_kind === "COURSE" && p.status === "ACTIVE"
-            ? `${manager ? button("Add student", "class-student", p.id) : ""}${manager ? button(p.student_discoverable ? "Listed in search" : "List in student search", "discovery", p.id) : ""}`
+          const actions = p.status === "ACTIVE"
+            ? `${(manager || teacher) ? button("Set class price", "pricing", p.id) : ""}${(manager || teacher) ? button("Record offline payment", "payment", p.id) : ""}${(manager || teacher) && p.program_kind === "COURSE" ? button("Add student", "class-student", p.id) : ""}${(manager || teacher) && p.program_kind === "COURSE" ? button(p.student_discoverable ? "Listed in search" : "List in student search", "discovery", p.id) : ""}`
             : "";
           return [
             className,
@@ -119,12 +133,35 @@ export function render(s, tab) {
                 .map((t) => name(s.members, t.membership_id))
                 .join(", "),
             ),
+            esc(priceLabel(p)),
             `${s.enrollments.filter((e) => e.program_id === p.id && e.status === "ACTIVE").length} / ${p.capacity}`,
             actions,
           ];
         }),
         "No classes yet.",
-      )
+      ) +
+      (s.join_requests?.length
+        ? `<section class="workspace-card workspace-subsection"><div class="section-heading"><h3>Join requests</h3><span class="subtext">Students are added after approval.</span></div>${table(
+            ["Student", "Class", "Requested", "Status", ""],
+            s.join_requests.map((r) => [
+              `${esc(r.student_name || "Student")}<small>${esc(r.student_email || "")}</small>`,
+              esc(r.program_name || "—"),
+              esc(time(r.requested_at)),
+              badge(r.status),
+              r.status === "PENDING" ? `${button("Approve join request", "approve-join-request", r.id)}${button("Decline join request", "decline-join-request", r.id, "outline-danger")}` : "",
+            ]),
+            "No join requests yet.",
+          )}</section>`
+        : "") +
+      (s.offline_payments?.length
+        ? `<section class="workspace-card workspace-subsection"><div class="section-heading"><h3>Offline payments</h3><span class="subtext">Recorded manually for future reconciliation.</span></div>${table(
+            ["Student", "Class", "Amount", "Date", "Method", "Transaction"],
+            s.offline_payments.map((p) => [
+              esc(p.student_name || "—"), esc(p.program_name || "—"), esc(`${p.currency || s.workspace.currency} ${Number(p.amount).toLocaleString()}`), esc(p.payment_date || "—"), badge(p.payment_method), esc(p.transaction_number || "—"),
+            ]),
+            "No offline payments recorded yet.",
+          )}</section>`
+        : "")
     );
   if (tab === "students")
     return (
@@ -137,9 +174,9 @@ export function render(s, tab) {
             .map((e) => name(s.programs, e.program_id))
             .filter((className) => className !== "—");
           const studentLabel = `${esc(st.full_name)}${verificationBadge(st)}`;
-          const studentName = manager
+            const studentName = manager && !st.linked_user_id
             ? `<button type="button" class="student-name-link" data-action="edit-student" data-id="${esc(st.id)}" title="Edit student details">${studentLabel}</button>`
-            : `<span class="student-name-static">${studentLabel}</span>`;
+              : `<span class="student-name-static"${st.linked_user_id ? ' title="This student manages their own profile"' : ''}>${studentLabel}</span>`;
           return [
             `${studentName}${st.date_of_birth ? `<small class="student-dob">Born ${esc(st.date_of_birth)}</small>` : ""}`,
             [st.email, st.phone]
@@ -228,10 +265,27 @@ export function render(s, tab) {
       s.programs.map((p) => row(p.name, p.program_kind, danger("Delete", "delete-program", p.id))),
       "No active classes.",
     );
+    const upcomingSchedules = s.sessions.filter((ss) => ss.status === "SCHEDULED" && new Date(ss.starts_at) > new Date());
+    const recurringScheduleRows = (s.recurring_series || []).map((series) => {
+      const occurrences = upcomingSchedules
+        .filter((ss) => ss.recurring_series_id === series.id)
+        .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+      if (!occurrences.length || (series.status || "ACTIVE") !== "ACTIVE") return "";
+      const programName = name(s.programs, series.program_id);
+      const occurrenceDates = occurrences.slice(0, 6).map((ss) => time(ss.starts_at)).join(" · ");
+      const more = occurrences.length > 6 ? ` · +${occurrences.length - 6} more` : "";
+      const days = (series.repeat_weekdays || []).join(" + ") || "Weekly";
+      const detail = `${days} · ${occurrences.length} upcoming session${occurrences.length === 1 ? "" : "s"}: ${occurrenceDates}${more}`;
+      return row(`${programName} · ${series.title || programName}`, detail, admin ? danger("Delete schedule", "disable-series", series.id) : "");
+    }).filter(Boolean);
+    const oneTimeScheduleRows = upcomingSchedules
+      .filter((ss) => !ss.recurring_series_id)
+      .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+      .map((ss) => row(ss.title || name(s.programs, ss.program_id), time(ss.starts_at), danger("Delete", "delete-session", ss.id)));
     body += settingsList(
       "Upcoming schedules",
-      teacher && !admin ? "You can delete schedules assigned to you." : "Deleted schedules are cancelled and remain available in history.",
-      s.sessions.map((ss) => row(ss.title || name(s.programs, ss.program_id), time(ss.starts_at), danger("Delete", "delete-session", ss.id))),
+      teacher && !admin ? "Recurring sessions are grouped by schedule. You can delete individual sessions assigned to you." : "Recurring sessions are grouped by schedule. Deleting a schedule cancels its future occurrences and keeps them in history.",
+      [...recurringScheduleRows, ...oneTimeScheduleRows],
       "No upcoming schedules.",
     );
     if (admin) {

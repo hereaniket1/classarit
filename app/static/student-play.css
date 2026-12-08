@@ -40,6 +40,20 @@
 .photo-placeholder span { display:grid; place-items:center; width:64px; height:64px; border:1px solid #ffffff33; border-radius:18px; color:#9fb8df; font-size:32px; }
 .photo-placeholder strong { font-size:15px; }
 .photo-placeholder small { color:#91a5c6; font-size:12px; }
+.metronome-card { max-width:780px; margin:18px auto 0; }
+.metronome-display { display:grid; justify-items:center; gap:6px; padding:34px 20px 28px; background:radial-gradient(circle at 50% 38%,#f0eeff 0,#fafaff 45%,#fff 100%); }
+.metronome-beats { display:flex; justify-content:center; gap:10px; margin-bottom:12px; }
+.metronome-beat { width:13px; height:13px; border-radius:50%; background:#d8d5ff; transition:transform .1s,background .1s,box-shadow .1s; }
+.metronome-beat.is-active { transform:scale(1.45); background:#9189ff; box-shadow:0 0 0 5px #9189ff22; }
+.metronome-beat.is-downbeat.is-active { background:#635bff; box-shadow:0 0 0 6px #635bff24; }
+.metronome-bpm { color:#263450; font-size:clamp(60px,10vw,92px); font-weight:800; line-height:1; font-variant-numeric:tabular-nums; letter-spacing:-.06em; }
+.metronome-bpm-label { color:#7d89a2; font-size:11px; font-weight:800; letter-spacing:.2em; }
+.metronome-controls { display:flex; align-items:center; gap:18px; flex-wrap:wrap; padding:18px; border-top:1px solid #edf1f7; }
+.metronome-tempo-control { display:grid; grid-template-columns:auto minmax(100px,1fr) 64px; align-items:center; gap:10px; flex:1 1 280px; color:#71819d; font-size:12px; font-weight:700; }
+.metronome-tempo-control input[type=range] { width:100%; accent-color:#635bff; }
+.metronome-tempo-control input[type=number] { width:64px; padding:7px; border:1px solid #dce4f3; border-radius:9px; color:#3b4b68; }
+.metronome-signature { display:flex; align-items:center; gap:8px; color:#71819d; font-size:12px; font-weight:700; }
+.metronome-signature select { min-width:70px; }
 .creative-heading { display:flex;justify-content:space-between;align-items:center;gap:14px;margin:16px 0 20px;flex-wrap:wrap; }
 .creative-heading h2 { font-size:30px;margin:4px 0!important; }
 .creative-eyebrow { color:#777c9c;font-size:12px;letter-spacing:.04em; }

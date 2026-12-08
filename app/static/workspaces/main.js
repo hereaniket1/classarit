@@ -8,8 +8,8 @@ import {
   updateCalendarView,
 } from "./calendar.js?v=global-loading-20260930";
 import { api, clearNotice, request, notice, workspaceId } from "./api.js?v=global-loading-20260930";
-import { render } from "./render.js?v=global-loading-20260930";
-import { action } from "./actions.js?v=global-loading-20260930";
+import { render } from "./render.js?v=student-profile-ownership-20261208";
+import { action } from "./actions.js?v=student-profile-ownership-20261208";
 let snapshot,
   loadVersion = 0,
   tab = "dashboard",
@@ -17,7 +17,7 @@ let snapshot,
   scheduleHistory = false;
 const allowedTabs =
   document.body.dataset.teacherOnly === "true"
-    ? ["dashboard", "classes", "sessions", "settings"]
+    ? ["dashboard", "classes", "sessions", "settings", "notifications"]
     : [
         "dashboard",
         "calendar",
@@ -27,6 +27,7 @@ const allowedTabs =
         "venues",
         ...(document.body.dataset.ownerView === "true" ? ["reporting"] : []),
         "settings",
+        "notifications",
       ];
 const requestedTab = location.hash.slice(1) === "overview" ? "calendar" : location.hash.slice(1);
 if (allowedTabs.includes(requestedTab)) tab = requestedTab;
@@ -241,7 +242,7 @@ async function runAction(key, id, options = {}) {
   const current = snapshot, version = loadVersion;
   try {
     const needsReferences = !key.startsWith('delete-') && !['complete','end-enrollment','disable-series','restore-series','attendance','revoke','release'].includes(key);
-    if (needsReferences && current.roles.some(role => ["OWNER", "ADMIN", "OPERATOR"].includes(role))) {
+    if (needsReferences && current.roles.some(role => ["OWNER", "ADMIN", "OPERATOR", "TEACHER"].includes(role))) {
       const refs = await api('/section/action-refs');
       if (version !== loadVersion || current !== snapshot) return;
       for (const field of ['programs','program_teachers','members','venues','spaces','students','business_profile','policy']) current[field] = refs[field];
@@ -265,6 +266,39 @@ document.addEventListener("click", (e) => {
     e.stopPropagation();
     clearNotice();
     runAction(b.dataset.action, b.dataset.id);
+  }
+});
+document.addEventListener("click", async (event) => {
+  const filterButton = event.target.closest("[data-notification-filter]");
+  if (filterButton) {
+    const target = content();
+    target?.querySelectorAll("[data-notification-filter]").forEach((button) =>
+      button.classList.toggle("active", button === filterButton),
+    );
+    let visible = 0;
+    target?.querySelectorAll("[data-notification-read]").forEach((item) => {
+      const read = item.dataset.notificationRead === "true";
+      const show = filterButton.dataset.notificationFilter === "all" ||
+        (filterButton.dataset.notificationFilter === "read" ? read : !read);
+      item.hidden = !show;
+      if (show) visible += 1;
+    });
+    const empty = target?.querySelector(".notification-filter-empty");
+    if (empty) empty.hidden = visible > 0;
+    return;
+  }
+  const markAllButton = event.target.closest("#workspace-notifications-read-all");
+  if (!markAllButton || !snapshot || tab !== "notifications") return;
+  markAllButton.disabled = true;
+  try {
+    await request("/api/notifications/read-all", "POST");
+    snapshot.notifications = (snapshot.notifications || []).map((item) => ({ ...item, is_read: true }));
+    snapshot.unread_notifications = 0;
+    draw();
+    document.dispatchEvent(new Event("notifications-updated"));
+  } catch (error) {
+    markAllButton.disabled = false;
+    notice(error.message, true);
   }
 });
 if (workspaceId) loadTab(tab).catch((e) => notice(e.message, true));

@@ -16,8 +16,8 @@
   <script src="/static/loading.js?v=global-loading-20260930" defer></script>
   <script type="module" src="/static/profile.js?v=global-loading-20260930"></script>
   <script src="/static/responsive.js" defer></script>
-  <link rel="stylesheet" href="/static/ui-refresh.css">
-  <script src="/static/user-menu.js" defer></script>
+  <link rel="stylesheet" href="/static/ui-refresh.css?v=user-section-20261128-1">
+  {% include "components/user_section_assets.html" %}
 </head>
 <body>
 <div class="workspace-shell">
@@ -31,13 +31,13 @@
   </aside>
   <main class="workspace-main account-main profile-main">
     <div id="notice" role="status" aria-live="polite" hidden></div>
-    <header class="section-heading account-heading"><div><h1>My profile</h1><p class="subtext">Your contact profile is shared across every Classarit role.</p></div>{% include "components/user_menu.html" %}</header>
+    <header class="section-heading account-heading"><div><h1>My profile</h1><p class="subtext">Your contact profile is shared across every Classarit role.</p></div>{% include "components/user_section.html" %}</header>
     <div class="profile-grid">
       <section class="workspace-card profile-card" id="profile-details-card">
         <div class="section-heading"><h2>Personal details</h2></div>
         <form id="profile-form" class="profile-form">
           <label>Full name<input class="form-control" name="full_name" autocomplete="name" maxlength="150" required value="{{ user.full_name or '' }}"></label>
-          <label>Phone number<input class="form-control" name="phone" type="tel" autocomplete="tel" minlength="5" maxlength="30" required value="{{ user.phone or '' }}"></label>
+            <label>Phone number <span class="field-optional">Optional</span><input class="form-control" name="phone" type="tel" autocomplete="tel" minlength="5" maxlength="30" value="{{ user.phone or '' }}"></label>
           <div class="form-grid">
             <label>Date of birth <span class="field-optional">Optional</span><input class="form-control" name="date_of_birth" type="date" autocomplete="bday" value="{{ user.date_of_birth or '' }}"></label>
             <label>Country <span class="field-optional">Optional</span><select class="form-select" name="country" autocomplete="country-name">

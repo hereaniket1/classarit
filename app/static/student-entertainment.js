@@ -207,6 +207,7 @@ export function mountEntertainment() {
   const tabs = [...document.querySelectorAll("[data-entertainment-tab]")];
   if (!tabs.length) return;
   const mediaCleanup = mountEntertainmentMedia();
+  const metronomeCleanup = mountMetronome();
   const panels = tabs.map(tab => document.getElementById(tab.getAttribute("aria-controls")));
   const allowed = new Set(tabs.map(tab => tab.dataset.entertainmentTab));
   const requested = location.hash.slice(1);
@@ -239,5 +240,68 @@ export function mountEntertainment() {
     };
   });
   select(active, false);
-  window.addEventListener("pagehide", mediaCleanup, { once: true });
+  window.addEventListener("pagehide", () => { mediaCleanup(); metronomeCleanup(); }, { once: true });
+}
+
+function mountMetronome() {
+  const toggle = byId("metronome-toggle");
+  if (!toggle) return () => {};
+  const tempo = byId("metronome-bpm");
+  const number = byId("metronome-bpm-number");
+  const display = byId("metronome-bpm-display");
+  const signature = byId("metronome-signature");
+  const beats = [...document.querySelectorAll(".metronome-beat")];
+  const status = byId("metronome-status");
+  let context, timer = 0, beat = 0, running = false, tapTimes = [];
+
+  function setTempo(value) {
+    const bpm = Math.max(40, Math.min(220, Math.round(Number(value) || 96)));
+    tempo.value = number.value = display.value = String(bpm);
+    display.textContent = String(bpm);
+    if (running) restart();
+  }
+  function pulse() {
+    const count = Number(signature.value);
+    const current = beat++ % count;
+    beats.forEach((el, index) => { el.classList.toggle("is-active", index === current); el.classList.toggle("is-downbeat", index === current && current === 0); });
+    if (context) {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.frequency.value = current === 0 ? 1320 : 880;
+      gain.gain.setValueAtTime(current === 0 ? .22 : .13, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(.001, context.currentTime + .045);
+      oscillator.connect(gain).connect(context.destination);
+      oscillator.start(); oscillator.stop(context.currentTime + .05);
+    }
+  }
+  function stop() {
+    running = false; clearInterval(timer); timer = 0; beat = 0;
+    toggle.textContent = "Start"; toggle.setAttribute("aria-pressed", "false");
+    beats.forEach((el, index) => el.classList.toggle("is-active", index === 0));
+    status.textContent = "Ready when you are.";
+  }
+  function restart() {
+    if (!running) return;
+    clearInterval(timer); pulse(); timer = window.setInterval(pulse, 60000 / Number(tempo.value));
+  }
+  toggle.addEventListener("click", async () => {
+    if (running) { stop(); return; }
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) { status.textContent = "Audio playback is not supported in this browser."; return; }
+    context ||= new AudioContextClass();
+    if (context.state === "suspended") await context.resume();
+    running = true; toggle.textContent = "Stop"; toggle.setAttribute("aria-pressed", "true");
+    status.textContent = "Metronome is playing."; pulse(); timer = window.setInterval(pulse, 60000 / Number(tempo.value));
+  });
+  tempo.addEventListener("input", () => setTempo(tempo.value));
+  number.addEventListener("change", () => setTempo(number.value));
+  signature.addEventListener("change", () => { beats.forEach((el, index) => { el.hidden = index >= Number(signature.value); }); beat = 0; });
+  byId("metronome-tap").addEventListener("click", () => {
+    const now = performance.now(); tapTimes.push(now); tapTimes = tapTimes.filter(time => now - time <= 3000).slice(-5);
+    if (tapTimes.length > 1) setTempo(60000 / ((tapTimes.at(-1) - tapTimes[0]) / (tapTimes.length - 1)));
+    status.textContent = tapTimes.length > 1 ? `Tempo set to ${display.value} BPM.` : "Tap a few more times to set the tempo.";
+  });
+  document.addEventListener("student-entertainment-change", event => { if (event.detail?.panel !== "metronome") stop(); });
+  function cleanup() { stop(); context?.close(); context = null; }
+  return cleanup;
 }

@@ -91,7 +91,7 @@ body {
 .public-page { background: #fff; }
 .public-brand { font-size: 17px; font-weight: 800; gap: 10px; letter-spacing: -.02em; }
 .public-brand .brand-mark { width: 38px; height: 38px; border-radius: 11px; font-size: 15px; }
-.public-section-nav { display: flex; align-items: center; gap: 38px; }
+.public-section-nav { display: flex; align-items: center; gap: 22px; }
 .public-section-nav a,.public-mobile-menu a {
   color: #3f4c65;
   text-decoration: none;
@@ -116,6 +116,7 @@ body {
 .public-footer strong { color: #18233a; }
 .public-footer nav { display: flex; gap: 34px; margin-left: auto; }
 .public-footer a { color: #65738a; text-decoration: none; }
+.landing [id="for-organizations"],.landing [id="for-students"] { scroll-margin-top:96px; }
 
 /* Internal pages: light, calm navigation and the same card language as the landing page. */
 .workspace-shell { background: #f4f8ff; color: var(--text); }

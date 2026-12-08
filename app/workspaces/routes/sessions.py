@@ -14,13 +14,39 @@ from ..schemas import (
 )
 from ..services import scheduling, makeups
 from ...services import notifications
+from ...services.in_app_notifications import notify_workspace_roles, notify_user_ids
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}")
+
+
+def _notify_session_event(a, session_id, event_type, background_tasks, note=None):
+    session = a.db.first("""SELECT cs.id,cs.title,cs.starts_at,cs.status,p.name AS program_name
+        FROM {s}.class_sessions cs JOIN {s}.teaching_programs p
+          ON p.workspace_id=cs.workspace_id AND p.id=cs.program_id
+        WHERE cs.workspace_id=:w AND cs.id=:id""", w=a.id, id=session_id)
+    if not session:
+        return
+    name = session.get('title') or session['program_name']
+    action = {'SESSION_CREATED':'created','SESSION_RESCHEDULED':'rescheduled','SESSION_CANCELLED':'cancelled'}[event_type]
+    body = note or f"{name} was {action} for {session['starts_at']} ({a.workspace['timezone']})."
+    url=f"/workspaces/{a.id}#sessions"
+    notify_workspace_roles(a.db,a.id,('OWNER',),f"Class session {action}",body,url,
+        kind=event_type,entity_type='class_session',entity_id=session_id,
+        exclude_user_id=a.user['id'],background_tasks=background_tasks)
+    if event_type != 'SESSION_CREATED' or session.get('status') == 'SCHEDULED':
+        linked=a.db.all("""SELECT DISTINCT st.linked_user_id FROM {s}.session_participants sp
+            JOIN {s}.students st ON st.workspace_id=sp.workspace_id AND st.id=sp.student_id
+            WHERE sp.workspace_id=:w AND sp.session_id=:id AND sp.status='BOOKED' AND st.linked_user_id IS NOT NULL""",
+            w=a.id,id=session_id)
+        notify_user_ids(a.db,[r['linked_user_id'] for r in linked],f"Class session {action}",body,
+            '/student/calendar',kind=event_type,entity_type='class_session',entity_id=session_id,
+            background_tasks=background_tasks)
 
 
 @router.post("/sessions", status_code=201)
 def create(p: SessionInput, background_tasks: BackgroundTasks, a=Depends(access)):
     row = scheduling.create(a, p)
+    _notify_session_event(a,row['id'],'SESSION_CREATED',background_tasks)
     notifications.send_student_schedule_notice(background_tasks, a, [row["id"]], "added")
     return row
 
@@ -29,6 +55,10 @@ def create(p: SessionInput, background_tasks: BackgroundTasks, a=Depends(access)
 def create_recurring(p: RecurringSessionInput, background_tasks: BackgroundTasks, a=Depends(access)):
     result = scheduling.create_recurring(a, p)
     if not result.get('replayed'):
+        created=result.get('sessions',[])
+        if created:
+            _notify_session_event(a,created[0]['id'],'SESSION_CREATED',background_tasks,
+                f"Recurring schedule created for {result.get('count',len(created))} sessions. First session: {created[0]['starts_at']} ({a.workspace['timezone']}).")
         notifications.send_student_schedule_notice(background_tasks, a, [row["id"] for row in result.get("sessions", [])], "added")
     return result
 
@@ -49,8 +79,10 @@ def restore_recurring_series(series_id: UUID, a=Depends(access)):
 
 
 @router.patch("/sessions/{session_id}")
-def reschedule(session_id: UUID, p: RescheduleInput, a=Depends(access)):
-    return scheduling.reschedule(a, session_id, p)
+def reschedule(session_id: UUID, p: RescheduleInput, background_tasks: BackgroundTasks, a=Depends(access)):
+    row=scheduling.reschedule(a, session_id, p)
+    _notify_session_event(a,session_id,'SESSION_RESCHEDULED',background_tasks)
+    return row
 
 
 @router.post("/sessions/{session_id}/participants", status_code=201)
@@ -63,6 +95,7 @@ def participant(session_id: UUID, p: ParticipantInput, background_tasks: Backgro
 @router.post("/sessions/{session_id}/cancel")
 def cancel(session_id: UUID, p: CancelInput, background_tasks: BackgroundTasks, a=Depends(access)):
     result = makeups.cancel(a, session_id, p)
+    _notify_session_event(a,session_id,'SESSION_CANCELLED',background_tasks,p.reason or None)
     notifications.send_student_schedule_notice(background_tasks, a, [session_id], "removed")
     return result
 
@@ -78,6 +111,7 @@ def delete_session(
         session_id,
         CancelInput(reason="Deleted from workspace settings", grant_makeups=False),
     )
+    _notify_session_event(a,session_id,'SESSION_CANCELLED',background_tasks,'A scheduled class session was cancelled.')
     notifications.send_student_schedule_notice(
         background_tasks, a, [session_id], "removed"
     )

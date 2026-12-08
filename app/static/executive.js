@@ -6,6 +6,7 @@ const registrationMetrics = document.querySelector("#registration-metrics");
 const settingsCard = document.querySelector("#executive-settings-card");
 const latencyCard = document.querySelector("#executive-latency-card");
 const routesCard = document.querySelector("#executive-routes-card");
+const notificationPreferenceList = document.querySelector('#notification-preference-list');
 const flushForm = document.querySelector("#flush-data-form");
 const dashboardRegions = [
   [registrationMetrics, "registration metrics", 2],
@@ -25,7 +26,7 @@ const labels = {
   ],
   notification_emails_enabled: [
     "Operational emails",
-    "Controls schedule and operational notifications. Access-request, verification and approval emails are always sent.",
+    "Controls the existing schedule and staff email notices. Applicant verification and access-decision emails remain on; owner invitation-request email is controlled in the notification options below.",
   ],
 };
 
@@ -113,6 +114,41 @@ async function load() {
   }
 }
 
+function renderNotificationPreferences(rows) {
+  if (!notificationPreferenceList) return;
+  notificationPreferenceList.replaceChildren();
+  for (const item of rows || []) {
+    const row=document.createElement('div'); row.className='notification-preference-row';
+    const copy=document.createElement('div'); const title=document.createElement('strong'); title.textContent=item.name;
+    const help=document.createElement('small'); help.textContent=item.description; copy.append(title,help);
+    const channels=document.createElement('div'); channels.className='notification-preference-channels';
+      const preferenceChannels = item.event_type === 'STUDENT_INVITATION'
+        ? [['email_enabled','Email']]
+        : [['in_app_enabled','In app'],['email_enabled','Email']];
+      for (const [key,label] of preferenceChannels) {
+      const wrap=document.createElement('label'); wrap.className='notification-preference-toggle';
+      const input=document.createElement('input'); input.type='checkbox'; input.checked=Boolean(item[key]); input.dataset.eventType=item.event_type; input.dataset.channel=key;
+      const text=document.createElement('span'); text.textContent=label; wrap.append(input,text); channels.append(wrap);
+    }
+    row.append(copy,channels); notificationPreferenceList.append(row);
+  }
+}
+
+async function loadNotificationPreferences() {
+  if (!notificationPreferenceList) return;
+  try { const data=await api('/api/executive/notification-preferences'); renderNotificationPreferences(data.preferences); }
+  catch (error) { notificationPreferenceList.textContent=error.message || 'Could not load notification options.'; }
+}
+
+notificationPreferenceList?.addEventListener('change', async event => {
+  const input=event.target.closest('[data-event-type][data-channel]'); if(!input) return;
+  input.disabled=true;
+  try {
+    const data=await api('/api/executive/notification-preferences',{method:'PATCH',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({preferences:{[input.dataset.eventType]:{[input.dataset.channel]:input.checked}}})});
+    renderNotificationPreferences(data.preferences); show('Notification preference saved.');
+  } catch(error) { input.checked=!input.checked; show(error.message,true); input.disabled=false; }
+});
+
 document.addEventListener("change", async (event) => {
   const input = event.target.closest("[data-setting]");
   if (!input) return;
@@ -195,3 +231,4 @@ document.querySelector("#logout")?.addEventListener("click", async () => {
 });
 
 load();
+loadNotificationPreferences();

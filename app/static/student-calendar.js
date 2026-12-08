@@ -3,6 +3,7 @@ import {
   dateKey, getCalendarMonths, openCalendarDay, prepareCalendar, renderAgendaCalendar, renderCalendar,
   setCalendarAnchor, setCalendarLoading, setCalendarMonthData, updateCalendarView,
 } from "./workspaces/calendar.js?v=student-calendar";
+import { openStudentPopup } from "./student-popups.js";
 
 export const studentTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
 
@@ -31,9 +32,16 @@ function meetingLink(session) {
   }
 }
 
+function sessionActions(session) {
+  const join = meetingLink(session);
+  if (session.personalEvent || session.status !== "SCHEDULED" || new Date(session.starts_at) <= new Date()) return join;
+  const pending = session.reschedule_request_status === "PENDING";
+  return `${join}<button type="button" class="btn btn-sm btn-outline-primary" data-student-reschedule="${esc(session.id)}" ${pending ? "disabled title=\"Your request is waiting for review\"" : ""}>${pending ? "Request pending" : "Request a reschedule"}</button>`;
+}
+
 const deliveryName = { ONLINE: "Online", IN_PERSON: "In person", HYBRID: "Hybrid" };
 const dayOptions = {
-  renderActions: meetingLink,
+  renderActions: sessionActions,
   describeSession(session) {
     if (session.personalEvent) return ["Personal event", session.location].filter(Boolean).join(" · ");
     return [
@@ -85,6 +93,47 @@ export function mountStudentCalendar(root, dashboard, request, report) {
   }
 
   let loadVersion = 0;
+
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-student-reschedule]");
+    if (!button) return;
+    event.preventDefault();
+    const session = snapshot.sessions.find(item => String(item.id) === button.dataset.studentReschedule);
+    if (!session) return;
+    const current = new Date(session.starts_at);
+    current.setMinutes(current.getMinutes() - current.getTimezoneOffset());
+    const min = new Date();
+    min.setMinutes(min.getMinutes() - min.getTimezoneOffset());
+    const popup = openStudentPopup("student-reschedule-popup", "Request a reschedule", `
+      <form class="student-reschedule-form">
+        <p class="subtext">Suggest a new start time for <strong>${esc(session.title)}</strong>. The class duration will stay the same until the teaching team reviews your request.</p>
+        <label>Preferred start time<input class="form-control" type="datetime-local" name="preferred_starts_at" min="${min.toISOString().slice(0, 16)}" value="${current.toISOString().slice(0, 16)}" required></label>
+        <label>Message (optional)<textarea class="form-control" name="note" maxlength="500" rows="3" placeholder="Add a short note for your teacher"></textarea></label>
+        <p class="student-reschedule-status" role="status" aria-live="polite"></p>
+        <button class="btn btn-primary" type="submit">Send request</button>
+      </form>`);
+    const form = popup.element.querySelector("form");
+    form.addEventListener("submit", async (submitEvent) => {
+      submitEvent.preventDefault();
+      const submit = form.querySelector('[type="submit"]');
+      const status = form.querySelector(".student-reschedule-status");
+      const value = form.elements.preferred_starts_at.value;
+      submit.disabled = true;
+      status.textContent = "Sending request…";
+      try {
+        await request(`/api/student/sessions/${encodeURIComponent(session.id)}/reschedule-requests`, "POST", {
+          preferred_starts_at: new Date(value).toISOString(),
+          note: form.elements.note.value.trim() || null,
+        });
+        status.textContent = "Request sent. The workspace owner will review it.";
+        submit.textContent = "Request sent";
+      } catch (error) {
+        status.textContent = error.message || "Could not send the request.";
+        submit.disabled = false;
+        report(error, true);
+      }
+    });
+  });
   async function loadCalendar() {
     const version = ++loadVersion;
     const months = getCalendarMonths(snapshot);

@@ -1,6 +1,11 @@
 import { api, notice } from "./api.js?v=global-loading-20260930";
 import { edit, field as f } from "./forms.js?v=global-loading-20260930";
-export function action(s, key, id, refresh, context = {}) {
+export async function action(s, key, id, refresh, context = {}) {
+  const priceLabel = (p) => {
+    if (!p || p.pricing_type === "FREE" || p.price_amount == null) return "Free";
+    const unit = { PER_CLASS: "per class", MONTHLY: "per month", PACKAGE: "package" }[p.pricing_type] || "";
+    return `${p.currency || s.workspace.currency || ""} ${Number(p.price_amount).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${unit}`.trim();
+  };
   const opts = (values) =>
     values.map((v) => ({ id: v, name: v.replaceAll("_", " ") }));
   const timezoneOptions = [
@@ -23,6 +28,7 @@ export function action(s, key, id, refresh, context = {}) {
     ["SGD", "SGD - Singapore dollar"],
   ].map(([id, name]) => ({ id, name }));
   const individual = s.workspace?.workspace_type === "INDIVIDUAL";
+  const manager = s.roles?.some((role) => ["OWNER", "ADMIN", "OPERATOR"].includes(role));
   if (individual && ["invite", "teachers", "member"].includes(key)) return;
   const staffRoleValues =
     s.workspace?.workspace_type === "INDIVIDUAL"
@@ -128,6 +134,13 @@ export function action(s, key, id, refresh, context = {}) {
         value: program.description,
       }),
       f("student_discoverable", "List this class in student search and allow direct enrollment (courses only)", "checkbox", { value: program.student_discoverable }),
+      select("pricing_type", "Price", [
+        { id: "FREE", name: "Free" },
+        { id: "PER_CLASS", name: "Per class" },
+        { id: "MONTHLY", name: "Monthly" },
+        { id: "PACKAGE", name: "Package" },
+      ], program.pricing_type || "FREE"),
+      f("price_amount", "Amount (optional)", "number", { value: program.price_amount ?? "", min: 0, step: 0.01 }),
       f("capacity", "Seats", "number", {
         value: program.capacity || 10,
         min: 1,
@@ -155,9 +168,21 @@ export function action(s, key, id, refresh, context = {}) {
   const save =
     (path, method = "POST", transform = (x) => x) =>
     async (data) => {
-      await api(path, method, transform(data));
+      const result = await api(path, method, transform(data));
       await refresh();
-      notice("Saved successfully.");
+      if (Object.hasOwn(result, "student_invitation_sent")) {
+        notice(result.student_invitation_sent
+          ? "Student saved and invitation email sent."
+          : result.student_invitation_created
+            ? "Student saved. Student invitation email is disabled in the CTO dashboard."
+            : result.student_profile_linked
+              ? "Student saved. Their profile is already linked and managed by the student."
+              : result.student_has_email
+                ? "Student saved. An invitation could not be sent; check the CTO email setting."
+                : "Student saved. Add an email address to send a profile invitation.");
+      } else {
+        notice("Saved successfully.");
+      }
     };
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: s.workspace.timezone,
@@ -238,36 +263,18 @@ export function action(s, key, id, refresh, context = {}) {
   };
   if (key === "student" || key === "edit-student") {
     const st = s.students.find((x) => x.id === id) || {};
-    const g =
-      s.guardians.find((g) =>
-        s.student_guardians.some(
-          (l) => l.student_id === id && l.guardian_id === g.id,
-        ),
-      ) || {};
     edit(
       id ? "Edit student" : "Add student",
       [
         ...(id ? [] : [f("student_search", "Search existing student by name or email")]),
         f("full_name", "Full name", "text", { required: true }),
-        f("date_of_birth", "Date of birth", "date"),
         f("email", "Email", "email"),
         f("phone", "Phone", "tel"),
-        f("notes", "Notes"),
-        f("guardian_name", "Guardian name (optional)"),
-        f("guardian_email", "Guardian email", "email"),
-        f("guardian_phone", "Guardian phone", "tel"),
-      ].map((field) => ({
-        ...field,
-        value: field.name.startsWith("guardian_")
-          ? g[
-              field.name.replace("guardian_", "") === "name"
-                ? "full_name"
-                : field.name.replace("guardian_", "")
-            ]
-          : st[field.name],
-      })),
+        f("student_invitation_note", "A student with an email address receives an invitation to verify the address and complete their profile. Once linked, only the student can edit personal details.", "note"),
+      ].map((field) => ({ ...field, value: st[field.name] })),
       save(id ? `/students/${id}` : "/students", id ? "PATCH" : "POST", (data) => {
         delete data.student_search;
+        delete data.student_invitation_note;
         return data;
       }),
     );
@@ -337,7 +344,7 @@ export function action(s, key, id, refresh, context = {}) {
       save(`/enrollments/${id}/end`),
     );
   if (key === "class-student")
-    edit("Add student to class", [f("student_search", "Search existing student by name or email"), f("full_name", "Student name", "text", {required:true}), f("email", "Student email (used to link their account)", "email", {required:true}), f("phone", "Phone (optional)", "tel"), f("starts_on", "Start date", "date", {value:today,required:true})], save(`/programs/${id}/student-enrollment`, "POST", (data) => { delete data.student_search; return data; }));
+    edit("Add student to class", [f("student_search", "Search existing student by name or email"), f("full_name", "Student name", "text", {required:true}), f("email", "Student email (optional)", "email"), f("phone", "Phone (optional)", "tel"), f("student_invitation_note", "An invitation is sent to the email when student invitation email is enabled in the CTO dashboard.", "note"), f("starts_on", "Start date", "date", {value:today,required:true})], save(`/programs/${id}/student-enrollment`, "POST", (data) => { delete data.student_search; delete data.student_invitation_note; return data; }));
   if (key === "class-student") attachStudentLookup();
   if (key === "discovery")
     edit("Student search", [f("student_discoverable", "Show this class in student search and allow direct enrollment", "checkbox", {value:selectedProgram(id).student_discoverable}), f("discovery_note", "Students can join this course directly when seats are available. Class details, teacher names and venue address will be visible to student accounts.", "note")], save(`/programs/${id}/discovery`, "PUT"));
@@ -355,6 +362,42 @@ export function action(s, key, id, refresh, context = {}) {
       ],
       save(`/programs/${id}/enrollments`),
     );
+  if (key === "approve-join-request" || key === "decline-join-request") {
+    const decision = key === "approve-join-request" ? "APPROVE" : "DECLINE";
+    const message = decision === "APPROVE" ? "Approve this request and add the student to the class?" : "Decline this join request?";
+    if (!window.confirm(message)) return;
+    await api(`/join-requests/${id}/decision`, "POST", { decision });
+    await refresh();
+    notice(decision === "APPROVE" ? "Student added to the class." : "Join request declined.");
+  }
+  if (key === "payment") {
+    const programOptions = (id ? s.programs.filter((p) => p.id === id) : s.programs).map((p) => ({ id: p.id, name: `${p.name} · ${priceLabel(p)}` }));
+    const selectedClass = s.programs.find((p) => p.id === id);
+    const activeEnrollmentIds = id && selectedClass?.program_kind === "COURSE" && !manager ? new Set(s.enrollments.filter((e) => e.program_id === id && ["ACTIVE", "PAUSED"].includes(e.status)).map((e) => e.student_id)) : null;
+    const studentOptions = s.students.filter((st) => !activeEnrollmentIds || activeEnrollmentIds.has(st.id)).map((st) => ({ id: st.id, name: `${st.full_name}${st.email ? ` · ${st.email}` : ""}` }));
+    if (!studentOptions.length) { notice("Add or enroll a student before recording a payment.", true); return; }
+    edit("Record offline payment", [
+      select("student_id", "Student", studentOptions),
+      select("program_id", "Class or event", programOptions, id || programOptions[0]?.id),
+      f("amount", "Amount", "number", { required: true, min: 0, step: 0.01 }),
+      f("payment_date", "Payment date", "date", { value: today, required: true }),
+      select("payment_method", "Payment method", opts(["CASH", "UPI", "BANK_TRANSFER", "CARD", "OTHER"]), "OTHER"),
+      f("transaction_number", "Transaction number (optional)"),
+      f("notes", "Notes (optional)", "textarea"),
+    ], save("/offline-payments", "POST"));
+  }
+  if (key === "pricing") {
+    const program = selectedProgram(id);
+    edit("Set class price", [
+      select("pricing_type", "Price", [
+        { id: "FREE", name: "Free" },
+        { id: "PER_CLASS", name: "Per class" },
+        { id: "MONTHLY", name: "Monthly" },
+        { id: "PACKAGE", name: "Package" },
+      ], program.pricing_type || "FREE"),
+      f("price_amount", "Amount (optional)", "number", { value: program.price_amount ?? "", min: 0, step: 0.01 }),
+    ], save(`/programs/${id}/pricing`, "PATCH"));
+  }
   if (key === "session") {
     const program = selectedProgram(id);
     const recurringRequestId = crypto.randomUUID();

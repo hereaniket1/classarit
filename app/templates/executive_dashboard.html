@@ -14,10 +14,10 @@
   <link rel="stylesheet" href="/static/responsive.css?v=global-loading-20260930">
   <link rel="stylesheet" href="/static/theme.css?v=landing-theme-20260930">
   <script src="/static/loading.js?v=global-loading-20260930" defer></script>
-  <script type="module" src="/static/executive.js?v=global-loading-20260930"></script>
+  <script type="module" src="/static/executive.js?v=student-invitation-email-20261208"></script>
   <script type="module" src="/static/executive-admissions.js"></script>
-  <link rel="stylesheet" href="/static/ui-refresh.css">
-  <script src="/static/user-menu.js" defer></script>
+  <link rel="stylesheet" href="/static/ui-refresh.css?v=user-section-20261128-1">
+  {% include "components/user_section_assets.html" %}
 </head>
 <body>
 <div class="workspace-shell executive-shell">
@@ -27,11 +27,15 @@
   </aside>
   <main class="workspace-main executive-main">
     <div id="notice" role="status" aria-live="polite" hidden></div>
-    <header class="section-heading account-heading"><h1>Executive dashboard</h1><a class="btn btn-outline-primary" href="/dashboard?overview=1">Business dashboard</a>{% include "components/user_menu.html" %}</header>
+    <header class="section-heading account-heading"><h1>Executive dashboard</h1><a class="btn btn-outline-primary" href="/dashboard?overview=1">Business dashboard</a>{% include "components/user_section.html" %}</header>
     <section class="metric-grid executive-metrics" id="registration-metrics" aria-label="Registration metrics"></section>
     <section class="workspace-card executive-card" id="executive-settings-card">
       <div class="section-heading"><h2>Product controls</h2><p class="subtext">Changes apply immediately.</p></div>
       <div class="setting-grid" id="settings-grid"></div>
+    </section>
+    <section class="workspace-card executive-card" id="notification-preferences-card">
+      <div class="section-heading"><div><h2>Notification delivery</h2><p class="subtext">Choose which event types appear in Classarit and which also send email.</p></div></div>
+      <div class="notification-preference-list" id="notification-preference-list"><p class="subtext">Loading notification options…</p></div>
     </section>
     <section class="workspace-card executive-card" aria-labelledby="requests-title">
       <div class="section-heading"><div><h2 id="requests-title">Invitation requests</h2><p class="subtext">Applicants verify their email first. Approval automatically sends an access email. Use Resend if delivery needs retrying.</p></div>

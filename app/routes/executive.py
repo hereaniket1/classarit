@@ -10,6 +10,8 @@ from ..auth.database import auth_engine
 from ..services import maintenance, telemetry
 from ..services import content
 from ..services.product_settings import all_settings, set_settings
+from ..services.in_app_notifications import preferences as notification_preferences, update_preferences
+from ..workspaces.db import transaction
 from ..views import templates
 
 router = APIRouter()
@@ -20,6 +22,10 @@ class ExecutiveSettingsInput(BaseModel):
     invite_request_enabled: bool | None = None
     email_verification_enabled: bool | None = None
     notification_emails_enabled: bool | None = None
+
+
+class NotificationPreferencesInput(BaseModel):
+    preferences: dict[str, dict[str, bool]]
 
 
 class ExecutiveFlushInput(BaseModel):
@@ -78,6 +84,16 @@ def executive_settings(payload: ExecutiveSettingsInput, user=Depends(require_exe
         return {"settings": set_settings(updates, user["id"])}
     except SQLAlchemyError:
         raise HTTPException(503, "Executive settings are not ready. Apply migration 008.") from None
+
+
+@router.get('/api/executive/notification-preferences')
+def get_notification_preferences(user=Depends(require_executive), db=Depends(transaction)):
+    return {'preferences': notification_preferences(db)}
+
+
+@router.patch('/api/executive/notification-preferences')
+def patch_notification_preferences(payload: NotificationPreferencesInput, user=Depends(require_executive), db=Depends(transaction)):
+    return {'preferences': update_preferences(db, payload.preferences, user['id'])}
 
 
 @router.post("/api/executive/flush-data")

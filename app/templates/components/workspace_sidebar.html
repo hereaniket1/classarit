@@ -1,0 +1,31 @@
+{% from "components/icons.html" import icon %}
+<aside class="workspace-sidebar">
+  <a class="workspace-brand" href="{{ '/workspaces/' ~ workspace.id ~ '#dashboard' if workspace else '/dashboard' }}" {% if workspace %}data-workspace-dashboard{% endif %}><span class="brand-mark">C</span> Classarit</a>
+  {% if workspace %}
+  <nav aria-label="Workspace sections">
+    {% if teacher_only %}
+      {% set sections = [('dashboard','Dashboard'),('classes','My classes'),('sessions','My schedule & attendance'),('settings','Settings')] %}
+    {% else %}
+      {% set sections = [('dashboard','Dashboard'),('calendar','Calendar'),('classes','Classes & events'),('students','Students'),('sessions','Schedule & attendance'),('venues','Venues')] %}{% if owner_view %}{% set sections = sections + [('reporting','Reporting')] %}{% endif %}{% set sections = sections + [('settings','Settings')] %}
+    {% endif %}
+    {% for key,title in sections %}{% if sidebar_active == 'notifications' %}<a class="workspace-nav-link" href="/workspaces/{{ workspace.id }}#{{ key }}" title="{{ title }}">{{ icon({'dashboard':'reporting','calendar':'calendar','classes':'classes','students':'students','sessions':'calendar','venues':'venue','reporting':'reporting','settings':'gear'}[key]) }}<span>{{ title }}</span></a>{% else %}<button type="button" data-tab="{{ key }}" title="{{ title }}">{{ icon({'dashboard':'reporting','calendar':'calendar','classes':'classes','students':'students','sessions':'calendar','venues':'venue','reporting':'reporting','settings':'gear'}[key]) }}<span>{{ title }}</span></button>{% endif %}{% endfor %}
+    {% if sidebar_active == 'notifications' %}<a class="workspace-nav-link active" href="/notifications">{{ icon('bell') }}<span>Notifications</span></a>{% else %}<button type="button" class="workspace-nav-link" data-tab="notifications" title="Notifications">{{ icon('bell') }}<span>Notifications</span></button>{% endif %}
+    {% if executive_access %}<a class="workspace-nav-link executive-link" href="/executive">Executive dashboard</a>{% endif %}
+  </nav>
+  {% elif user.account_type == 'STUDENT' %}
+  <nav aria-label="Student navigation">
+    <a class="workspace-nav-link {{ 'active' if sidebar_active == 'dashboard' else '' }}" href="/student">{{ icon('reporting') }}<span>Dashboard</span></a>
+    <a class="workspace-nav-link {{ 'active' if sidebar_active == 'calendar' else '' }}" href="/student/calendar">{{ icon('calendar') }}<span>Calendar</span></a>
+    <a class="workspace-nav-link {{ 'active' if sidebar_active == 'classes' else '' }}" href="/student/classes">{{ icon('classes') }}<span>Classes</span></a>
+    <a class="workspace-nav-link {{ 'active' if sidebar_active == 'planner' else '' }}" href="/student/planner">{{ icon('calendar') }}<span>Planner</span></a>
+    <a class="workspace-nav-link {{ 'active' if sidebar_active == 'entertainment' else '' }}" href="/student/entertainment">{{ icon('puzzle') }}<span>Entertainment</span></a>
+    <a class="workspace-nav-link {{ 'active' if sidebar_active == 'notifications' else '' }}" href="/notifications">{{ icon('bell') }}<span>Notifications</span></a>
+  </nav>
+  {% else %}
+  <nav aria-label="Account navigation">
+    <a class="workspace-nav-link {{ 'active' if sidebar_active == 'dashboard' else '' }}" href="/dashboard">{{ icon('reporting') }}<span>Dashboard</span></a>
+    <a class="workspace-nav-link {{ 'active' if sidebar_active == 'notifications' else '' }}" href="/notifications">{{ icon('bell') }}<span>Notifications</span></a>
+    {% if executive_access %}<a class="workspace-nav-link executive-link" href="/executive">Executive dashboard</a>{% endif %}
+  </nav>
+  {% endif %}
+</aside>

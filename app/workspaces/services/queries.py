@@ -30,6 +30,8 @@ def snapshot(a):
         "bookings": "makeup_bookings",
         "guardians": "guardians",
         "student_guardians": "student_guardians",
+        "join_requests": "class_join_requests",
+        "offline_payments": "offline_payments",
     }
     for key, table in tables.items():
         result[key] = db.all(
@@ -71,6 +73,12 @@ def snapshot(a):
         participants = {r["id"] for r in result["participants"]}
         result["enrollments"] = [
             r for r in result["enrollments"] if r["program_id"] in enrollment_programs
+        ]
+        result["join_requests"] = [
+            r for r in result["join_requests"] if r["program_id"] in programs
+        ]
+        result["offline_payments"] = [
+            r for r in result["offline_payments"] if r["program_id"] in programs
         ]
         students = {
             r["student_id"] for r in result["participants"] + result["enrollments"]
@@ -184,6 +192,8 @@ SECTION_TABLE_KEYS = {
     "bookings": "makeup_bookings",
     "guardians": "guardians",
     "student_guardians": "student_guardians",
+    "join_requests": "class_join_requests",
+    "offline_payments": "offline_payments",
 }
 
 
@@ -336,7 +346,7 @@ def _rows_for_ids(rows, key, ids):
 def _action_refs(a, result):
     # Small reference data needed by the header Quick Add buttons. Managers can create
     # sessions from every tab without forcing a full workspace snapshot first.
-    if a.roles.intersection(MANAGERS):
+    if a.roles.intersection(MANAGERS | {"TEACHER"}):
         if not result["programs"]:
             result["programs"] = _programs(a)
         if not result["members"]:
@@ -346,7 +356,18 @@ def _action_refs(a, result):
         if not result["spaces"]:
             result["spaces"] = _spaces(a)
         if not result["students"]:
-            result["students"] = _active_students(a)
+            students = _active_students(a)
+            if not a.roles.intersection(MANAGERS):
+                program_ids = _program_ids(result["programs"])
+                enrolled_ids = {r["student_id"] for r in _related(a, "enrollments", "program_id", program_ids)}
+                participant_ids = set()
+                if program_ids:
+                    participant_ids = {r["student_id"] for r in a.db.all("""SELECT DISTINCT sp.student_id
+                        FROM {s}.session_participants sp JOIN {s}.class_sessions cs
+                          ON cs.workspace_id=sp.workspace_id AND cs.id=sp.session_id
+                        WHERE sp.workspace_id=:w AND cs.program_id=ANY(:program_ids) AND sp.status='BOOKED'""", w=a.id, program_ids=list(program_ids))}
+                students = [r for r in students if r["id"] in enrolled_ids | participant_ids]
+            result["students"] = students
     return result
 
 
@@ -370,7 +391,7 @@ def _load_business_profile(a, result):
 def section(a, tab, month=None, history=False):
     from fastapi import HTTPException
 
-    allowed = {"action-refs", "dashboard", "calendar", "classes", "students", "sessions", "venues", "team", "makeups", "reporting", "settings"}
+    allowed = {"action-refs", "dashboard", "calendar", "classes", "students", "sessions", "venues", "team", "makeups", "reporting", "settings", "notifications"}
     if tab not in allowed:
         raise HTTPException(404, "Workspace section not found.")
     if tab == "reporting" and "OWNER" not in a.roles:
@@ -385,6 +406,17 @@ def section(a, tab, month=None, history=False):
         return result
     if tab == "settings":
         _load_business_profile(a, result)
+
+    if tab == "notifications":
+        from ...services.in_app_notifications import for_user
+
+        result["notifications"] = for_user(a.db, a.user["id"], all_items=True)
+        unread = a.db.first(
+            "SELECT count(*) AS total FROM {s}.notifications WHERE user_id=:u AND NOT is_read",
+            u=a.user["id"],
+        )
+        result["unread_notifications"] = int((unread or {}).get("total") or 0)
+        return result
 
     if tab == "dashboard":
         now = datetime.now(timezone.utc)
@@ -417,7 +449,35 @@ def section(a, tab, month=None, history=False):
         result["activities"] = _related(a, "activities", "id", {r["activity_id"] for r in result["programs"]}, "name")
         result["program_teachers"] = _related(a, "program_teachers", "program_id", program_ids, "program_id")
         result["enrollments"] = _related(a, "enrollments", "program_id", program_ids)
+        active_students = _active_students(a)
+        enrolled_ids = {r["student_id"] for r in result["enrollments"] if r.get("status") in ("ACTIVE", "PAUSED")}
+        participant_ids = set()
+        if program_ids:
+            participant_ids = {r["student_id"] for r in a.db.all("""SELECT DISTINCT sp.student_id
+                FROM {s}.session_participants sp JOIN {s}.class_sessions cs
+                  ON cs.workspace_id=sp.workspace_id AND cs.id=sp.session_id
+                WHERE sp.workspace_id=:w AND cs.program_id=ANY(:program_ids) AND sp.status='BOOKED'""", w=a.id, program_ids=list(program_ids))}
+        result["students"] = active_students if a.roles.intersection(MANAGERS) else [r for r in active_students if r["id"] in enrolled_ids | participant_ids]
         result["members"] = _rows_for_ids(_members(a), "id", {r["membership_id"] for r in result["program_teachers"]})
+        teacher_clause = "" if a.roles.intersection(MANAGERS) else "AND EXISTS (SELECT 1 FROM {s}.program_teachers pt WHERE pt.workspace_id=jr.workspace_id AND pt.program_id=jr.program_id AND pt.membership_id=:m)"
+        result["join_requests"] = a.db.all(f"""SELECT jr.*, p.name AS program_name, p.program_kind,
+            p.pricing_type, p.price_amount, st.full_name AS student_name, st.email AS student_email
+            FROM {{s}}.class_join_requests jr
+            JOIN {{s}}.teaching_programs p ON p.workspace_id=jr.workspace_id AND p.id=jr.program_id
+            JOIN {{s}}.students st ON st.workspace_id=jr.workspace_id AND st.id=jr.student_id
+            WHERE jr.workspace_id=:w {teacher_clause}
+            ORDER BY CASE WHEN jr.status='PENDING' THEN 0 ELSE 1 END, jr.requested_at DESC""", w=a.id, m=a.member["id"])
+        teacher_payment_clause = "" if a.roles.intersection(MANAGERS) else "AND EXISTS (SELECT 1 FROM {s}.program_teachers pt WHERE pt.workspace_id=op.workspace_id AND pt.program_id=op.program_id AND pt.membership_id=:m)"
+        if program_ids:
+            result["offline_payments"] = a.db.all(f"""SELECT op.*, st.full_name AS student_name, p.name AS program_name,
+                COALESCE(cs.title,p.name) AS session_title
+                FROM {{s}}.offline_payments op
+                JOIN {{s}}.students st ON st.workspace_id=op.workspace_id AND st.id=op.student_id
+                JOIN {{s}}.teaching_programs p ON p.workspace_id=op.workspace_id AND p.id=op.program_id
+                LEFT JOIN {{s}}.class_sessions cs ON cs.workspace_id=op.workspace_id AND cs.id=op.session_id
+                WHERE op.workspace_id=:w AND op.program_id=ANY(:program_ids)
+                {teacher_payment_clause}
+                ORDER BY op.payment_date DESC, op.created_at DESC""", w=a.id, program_ids=list(program_ids), m=a.member["id"])
         return result
 
     if tab == "students":
@@ -429,6 +489,7 @@ def section(a, tab, month=None, history=False):
         guardian_ids = {r["guardian_id"] for r in result["student_guardians"]}
         result["guardians"] = _related(a, "guardians", "id", guardian_ids, "full_name")
         result["enrollments"] = _all(a, "enrollments")
+        result["offline_payments"] = _all(a, "offline_payments")
         if not result["programs"]:
             result["programs"] = _programs(a)
         return result
@@ -483,6 +544,17 @@ def section(a, tab, month=None, history=False):
                 )
             )
             result["sessions"] = _sessions(a)
+            # Settings groups upcoming sessions by their recurring schedule. Load
+            # the same series records used by Schedule & attendance so recurring
+            # sessions are not mistaken for an empty list here.
+            series_ids = {
+                row["recurring_series_id"]
+                for row in result["sessions"]
+                if row.get("recurring_series_id")
+            }
+            result["recurring_series"] = _related(
+                a, "recurring_session_series", "id", series_ids, "start_date"
+            )
         if can_delete_all:
             result["venues"] = _venues(a)
             result["students"] = _active_students(a)

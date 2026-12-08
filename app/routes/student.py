@@ -1,24 +1,49 @@
-"""Free student discovery and self-enrollment, without workspace membership."""
+"""Free student discovery and teacher-approved join requests, without workspace membership."""
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, BackgroundTasks
+from fastapi.responses import RedirectResponse, PlainTextResponse
 from pydantic import BaseModel, Field, ConfigDict
 from psycopg.types.json import Jsonb
 
-from ..auth.dependencies import require_user
+from ..auth.dependencies import current_user, require_user
 from ..views import templates
 from ..workspaces.db import transaction
-from ..workspaces.schemas import EnrollmentInput
-from ..workspaces.services.catalog import enroll_student
 from ..workspaces.services.scheduling import instant, recurring_dates
 from .dashboard import context
+from ..services.in_app_notifications import create as create_notification, ensure_table
+from ..services.student_invitations import invitation_by_token
 
 router = APIRouter()
+
+
+@router.get('/student/invitations/{token}', name='student_invitation_page')
+def student_invitation_page(token: str, request: Request, db=Depends(transaction)):
+    invitation = invitation_by_token(db, token)
+    if not invitation:
+        raise HTTPException(404, 'This student invitation has expired or is no longer available.')
+    user = current_user(request)
+    if user:
+        if (user.get('account_type') == 'STUDENT' and user.get('email_verified')
+                and (user.get('email') or '').strip().lower() == invitation['email'].strip().lower()):
+            from ..auth.repository import link_verified_student_contacts
+            link_verified_student_contacts(user['id'], connection=db.connection)
+            return RedirectResponse('/profile', status_code=303)
+        return PlainTextResponse(
+            'Sign out of the current Classarit account, then reopen this invitation using the invited student email address.',
+            status_code=409,
+            headers={'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store'},
+        )
+    request.session['pending_invitation'] = token
+    request.session['pending_student_invitation'] = True
+    response = RedirectResponse('/login#signup', status_code=303)
+    response.headers['Referrer-Policy'] = 'no-referrer'
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 class PlannerTaskInput(BaseModel):
@@ -35,6 +60,12 @@ class PlannerTaskInput(BaseModel):
     repeat_weekdays: list[Literal['MON','TUE','WED','THU','FRI','SAT','SUN']] = Field(default_factory=list, max_length=7)
     repeat_months: int | None = Field(default=None, ge=1, le=24)
     preserve_dates: bool = False
+
+
+class StudentRescheduleInput(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    preferred_starts_at: datetime
+    note: str | None = Field(default=None, max_length=500)
 
 
 def require_student(user=Depends(require_user)):
@@ -104,14 +135,20 @@ def search_classes(q: str = Query('', max_length=150), location: str = Query('',
         )
         SELECT p.id,p.name,p.description,p.level,p.program_kind,p.teaching_format,
         p.default_delivery_mode,p.default_duration_minutes,p.capacity,
+        p.pricing_type,p.price_amount,w.currency,
         a.name AS activity_name,a.category AS activity_category,a.description AS activity_description,
         w.name AS workspace_name,w.timezone,w.workspace_type,
         v.name AS venue_name,v.address AS location,v.directions AS venue_directions,
         pt.teachers,
         GREATEST(0,p.capacity-(SELECT count(*) FROM {s}.enrollments e
           WHERE e.workspace_id=p.workspace_id AND e.program_id=p.id AND e.status IN ('ACTIVE','PAUSED'))) AS seats_available,
-        EXISTS(SELECT 1 FROM {s}.enrollments e JOIN {s}.students st ON st.id=e.student_id AND st.workspace_id=e.workspace_id
-          WHERE e.program_id=p.id AND e.workspace_id=p.workspace_id AND st.linked_user_id=:u AND e.status IN ('ACTIVE','PAUSED')) AS enrolled
+        CASE WHEN EXISTS(SELECT 1 FROM {s}.enrollments e JOIN {s}.students st ON st.id=e.student_id AND st.workspace_id=e.workspace_id
+          WHERE e.program_id=p.id AND e.workspace_id=p.workspace_id AND st.linked_user_id=:u AND e.status IN ('ACTIVE','PAUSED')) THEN 'ENROLLED'
+          WHEN EXISTS(SELECT 1 FROM {s}.class_join_requests jr JOIN {s}.students st ON st.id=jr.student_id AND st.workspace_id=jr.workspace_id
+            WHERE jr.program_id=p.id AND jr.workspace_id=p.workspace_id AND st.linked_user_id=:u AND jr.status='PENDING') THEN 'PENDING'
+          WHEN EXISTS(SELECT 1 FROM {s}.class_join_requests jr JOIN {s}.students st ON st.id=jr.student_id AND st.workspace_id=jr.workspace_id
+            WHERE jr.program_id=p.id AND jr.workspace_id=p.workspace_id AND st.linked_user_id=:u AND jr.status='DECLINED') THEN 'DECLINED'
+          ELSE NULL END AS join_status
         FROM {s}.teaching_programs p
         JOIN {s}.activities a ON a.id=p.activity_id AND a.workspace_id=p.workspace_id AND a.archived_at IS NULL
         JOIN {s}.workspaces w ON w.id=p.workspace_id AND w.status='ACTIVE'
@@ -134,7 +171,9 @@ def search_classes(q: str = Query('', max_length=150), location: str = Query('',
 def upcoming(user=Depends(require_student), db=Depends(transaction)):
     sessions = db.all("""SELECT cs.id,cs.program_id,COALESCE(cs.title,p.name) AS title,cs.starts_at,cs.ends_at,
         cs.status,cs.session_kind,
-        cs.delivery_mode,cs.meeting_url,v.name AS venue_name,v.address,w.name AS workspace_name,w.timezone
+        cs.delivery_mode,cs.meeting_url,v.name AS venue_name,v.address,w.name AS workspace_name,w.timezone,
+        (SELECT r.status FROM {s}.session_reschedule_requests r WHERE r.session_id=cs.id
+          AND r.student_id=st.id ORDER BY r.requested_at DESC LIMIT 1) AS reschedule_request_status
         FROM {s}.session_participants sp
         JOIN {s}.students st ON st.id=sp.student_id AND st.workspace_id=sp.workspace_id AND st.status='ACTIVE'
         JOIN {s}.class_sessions cs ON cs.id=sp.session_id AND cs.workspace_id=sp.workspace_id
@@ -157,6 +196,58 @@ def upcoming(user=Depends(require_student), db=Depends(transaction)):
     return {'sessions': sessions, 'classes': classes, 'tasks': tasks}
 
 
+@router.post('/api/student/sessions/{session_id}/reschedule-requests', status_code=201)
+def request_session_reschedule(
+    session_id: UUID, payload: StudentRescheduleInput, background_tasks: BackgroundTasks,
+    user=Depends(require_student), db=Depends(transaction),
+):
+    if payload.preferred_starts_at.tzinfo is None or payload.preferred_starts_at.utcoffset() is None:
+        raise HTTPException(422, 'Choose a proposed time with a time zone.')
+    ensure_table(db)
+    session = db.first("""SELECT cs.id,cs.workspace_id,cs.program_id,cs.starts_at,cs.ends_at,
+        cs.status,p.name AS program_name,w.name AS workspace_name,w.timezone,st.id AS student_id
+        FROM {s}.session_participants sp
+        JOIN {s}.students st ON st.workspace_id=sp.workspace_id AND st.id=sp.student_id
+        JOIN {s}.class_sessions cs ON cs.workspace_id=sp.workspace_id AND cs.id=sp.session_id
+        JOIN {s}.teaching_programs p ON p.workspace_id=cs.workspace_id AND p.id=cs.program_id
+        JOIN {s}.workspaces w ON w.id=cs.workspace_id
+        WHERE sp.session_id=:session AND sp.status='BOOKED' AND st.linked_user_id=:user
+          AND st.status='ACTIVE' AND cs.status='SCHEDULED' AND cs.starts_at>CURRENT_TIMESTAMP
+        FOR UPDATE OF cs""", session=session_id, user=user['id'])
+    if not session:
+        raise HTTPException(404, 'A future booked class session was not found.')
+    preferred = payload.preferred_starts_at.astimezone(timezone.utc)
+    if preferred <= datetime.now(timezone.utc):
+        raise HTTPException(422, 'Choose a future time for your request.')
+    if preferred == session['starts_at']:
+        raise HTTPException(422, 'Choose a different start time from the current session.')
+    pending = db.first("""SELECT id FROM {s}.session_reschedule_requests
+        WHERE session_id=:session AND student_id=:student AND status='PENDING'""",
+        session=session_id, student=session['student_id'])
+    if pending:
+        raise HTTPException(409, 'You already have a reschedule request waiting for review.')
+    request = db.insert('session_reschedule_requests', workspace_id=session['workspace_id'],
+        session_id=session_id, student_id=session['student_id'], requested_starts_at=preferred,
+        note=payload.note or None)
+    recipients = db.all("""SELECT DISTINCT m.user_id FROM {s}.workspace_memberships m
+        JOIN {s}.membership_roles r ON r.workspace_id=m.workspace_id AND r.membership_id=m.id
+        WHERE m.workspace_id=:workspace AND m.status='ACTIVE'
+          AND r.role IN ('OWNER','ADMIN','OPERATOR')""", workspace=session['workspace_id'])
+    summary = (f"{user.get('full_name') or 'A student'} asked to move {session['program_name']} "
+        f"from {session['starts_at']} to {preferred} ({session['timezone']}).")
+    for recipient in recipients:
+        create_notification(db, recipient['user_id'], 'Student reschedule request', summary,
+            f"/workspaces/{session['workspace_id']}#sessions", kind='RESCHEDULE_REQUEST',
+            entity_type='session_reschedule_request', entity_id=request['id'],
+            background_tasks=background_tasks)
+    create_notification(db, user['id'], 'Reschedule request received',
+        f"Your request to move {session['program_name']} is waiting for the teaching team.",
+        '/student/calendar', kind='RESCHEDULE_REQUEST_RECEIVED',
+        entity_type='session_reschedule_request', entity_id=request['id'],
+        background_tasks=background_tasks)
+    return {'id': request['id'], 'status': 'PENDING'}
+
+
 @router.get('/api/student/calendar')
 def calendar_month(
     month: str = Query(pattern=r'^\d{4}-\d{2}$'),
@@ -177,7 +268,9 @@ def calendar_month(
     sessions = db.all("""SELECT cs.id,cs.program_id,COALESCE(cs.title,p.name) AS title,cs.starts_at,cs.ends_at,
         cs.status,cs.session_kind,cs.delivery_mode,
         CASE WHEN cs.status='SCHEDULED' AND cs.ends_at>CURRENT_TIMESTAMP THEN cs.meeting_url END AS meeting_url,
-        v.name AS venue_name,v.address,w.name AS workspace_name,w.timezone
+        v.name AS venue_name,v.address,w.name AS workspace_name,w.timezone,
+        (SELECT r.status FROM {s}.session_reschedule_requests r WHERE r.session_id=cs.id
+          AND r.student_id=st.id ORDER BY r.requested_at DESC LIMIT 1) AS reschedule_request_status
         FROM {s}.session_participants sp
         JOIN {s}.students st ON st.id=sp.student_id AND st.workspace_id=sp.workspace_id AND st.status='ACTIVE'
         JOIN {s}.class_sessions cs ON cs.id=sp.session_id AND cs.workspace_id=sp.workspace_id
@@ -301,8 +394,8 @@ def delete_planner_task(task_id: UUID, user=Depends(require_student), db=Depends
     return {'ok': True}
 
 
-@router.post('/api/student/classes/{program_id}/enroll')
-def self_enroll(program_id: UUID, user=Depends(require_student), db=Depends(transaction)):
+@router.post('/api/student/classes/{program_id}/request')
+def request_class_join(program_id: UUID, background_tasks: BackgroundTasks, user=Depends(require_student), db=Depends(transaction)):
     if not user.get('email_verified'):
         raise HTTPException(403, 'Verify your email in Edit profile before joining a class.')
     # Same workspace lock as staff mutations, so capacity checks cannot race.
@@ -313,6 +406,10 @@ def self_enroll(program_id: UUID, user=Depends(require_student), db=Depends(tran
     program = db.get('teaching_programs',workspace['id'],program_id)
     if not program.get('student_discoverable') or program['status']!='ACTIVE' or program['program_kind']!='COURSE':
         raise HTTPException(404, 'This class is not open for enrollment.')
+    seats = db.first("""SELECT count(*) AS booked FROM {s}.enrollments
+        WHERE workspace_id=:w AND program_id=:p AND status IN ('ACTIVE','PAUSED')""", w=workspace['id'], p=program_id)
+    if int(seats['booked']) >= int(program['capacity']):
+        raise HTTPException(409, 'This class is currently full.')
     student = db.first('SELECT * FROM {s}.students WHERE workspace_id=:w AND linked_user_id=:u',w=workspace['id'],u=user['id'])
     if student and student['status']!='ACTIVE':
         raise HTTPException(409, 'Ask the teacher to reactivate your student record.')
@@ -323,8 +420,30 @@ def self_enroll(program_id: UUID, user=Depends(require_student), db=Depends(tran
         AND student_id=:st AND status IN ('ACTIVE','PAUSED')""",w=workspace['id'],p=program_id,st=student['id'])
     if existing:
         return {'id': existing['id'], 'already_enrolled': True}
-    # This internal context grants no staff access or membership to the student.
-    a = SimpleNamespace(db=db,id=workspace['id'],workspace=workspace)
-    payload = EnrollmentInput(student_id=student['id'],starts_on=datetime.now(timezone.utc).astimezone(ZoneInfo(workspace['timezone'])).date())
-    enrollment = enroll_student(a, program, payload)
-    return {'id': enrollment['id'], 'already_enrolled': False}
+    pending = db.first("""SELECT id FROM {s}.class_join_requests
+        WHERE workspace_id=:w AND program_id=:p AND student_id=:st AND status='PENDING'""",
+        w=workspace['id'], p=program_id, st=student['id'])
+    if pending:
+        return {'request_id': pending['id'], 'pending': True, 'already_requested': True}
+    request = db.insert('class_join_requests', workspace_id=workspace['id'], program_id=program_id,
+                        student_id=student['id'], status='PENDING')
+    recipients = db.all("""SELECT DISTINCT m.user_id
+        FROM {s}.workspace_memberships m
+        JOIN {s}.membership_roles mr ON mr.workspace_id=m.workspace_id AND mr.membership_id=m.id
+        WHERE m.workspace_id=:w AND m.status='ACTIVE' AND (
+          mr.role IN ('OWNER','ADMIN','OPERATOR') OR
+          (mr.role='TEACHER' AND EXISTS (SELECT 1 FROM {s}.program_teachers pt
+            WHERE pt.workspace_id=:w AND pt.program_id=:p AND pt.membership_id=m.id))
+        )""", w=workspace['id'], p=program_id)
+    for recipient in recipients:
+        create_notification(db, recipient['user_id'], 'New class join request',
+            f"{student['full_name']} requested to join {program['name']}.",
+            f"/workspaces/{workspace['id']}#classes", kind='JOIN_REQUEST',
+            entity_type='class_join_request', entity_id=request['id'], background_tasks=background_tasks)
+    return {'request_id': request['id'], 'pending': True, 'already_requested': False}
+
+
+@router.post('/api/student/classes/{program_id}/enroll')
+def legacy_self_enroll(program_id: UUID, background_tasks: BackgroundTasks, user=Depends(require_student), db=Depends(transaction)):
+    """Compatibility alias: discovery now creates a teacher-approved request."""
+    return request_class_join(program_id, background_tasks, user, db)

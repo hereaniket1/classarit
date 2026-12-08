@@ -1,5 +1,5 @@
 {% from "components/icons.html" import icon %}
-{% set sections = [('dashboard', '/student', 'Dashboard', 'reporting'), ('calendar', '/student/calendar', 'Calendar', 'calendar'), ('classes', '/student/classes', 'Classes', 'classes'), ('planner', '/student/planner', 'Planner', 'session'), ('entertainment', '/student/entertainment', 'Entertainment', 'puzzle')] %}
+{% set sections = [('dashboard', '/student', 'Dashboard', 'reporting'), ('calendar', '/student/calendar', 'Calendar', 'calendar'), ('classes', '/student/classes', 'Classes', 'classes'), ('planner', '/student/planner', 'Planner', 'session'), ('entertainment', '/student/entertainment', 'Entertainment', 'puzzle'), ('notifications', '/notifications', 'Notifications', 'bell')] %}
 {% set page_title = sections|selectattr('0', 'equalto', student_view)|map(attribute='2')|first %}
 <!doctype html>
 <html lang="en">
@@ -11,12 +11,12 @@
   <link rel="stylesheet" href="/static/styles.css"><link rel="stylesheet" href="/static/workspace.css">
   <link rel="stylesheet" href="/static/account-dashboard.css"><link rel="stylesheet" href="/static/responsive.css?v=global-loading-20260930">
   <link rel="stylesheet" href="/static/workspace-compact.css?v=password-profile-20260917">
-  <link rel="stylesheet" href="/static/theme.css?v=landing-theme-20260930"><link rel="stylesheet" href="/static/ui-refresh.css">
+  <link rel="stylesheet" href="/static/theme.css?v=landing-theme-20260930"><link rel="stylesheet" href="/static/ui-refresh.css?v=user-section-20261128-1">
   <link rel="stylesheet" href="/static/student.css?v=student-calendar">
-  {% if student_view == 'entertainment' %}<link rel="stylesheet" href="/static/student-play.css">{% endif %}
+  {% if student_view == 'entertainment' %}<link rel="stylesheet" href="/static/student-play.css?v=student-metronome-20261128-1">{% endif %}
   <script src="/static/loading.js?v=global-loading-20260930" defer></script>
-  <script src="/static/responsive.js" defer></script><script src="/static/user-menu.js" defer></script>
-  <script type="module" src="/static/student.js?v=student-calendar"></script>
+      <script src="/static/responsive.js" defer></script>{% include "components/user_section_assets.html" %}
+      <script type="module" src="/static/student.js?v=student-metronome-20261128-1"></script>
 </head>
 <body data-student-id="{{ user.id }}"><div class="workspace-shell">
   <aside class="workspace-sidebar">
@@ -38,7 +38,7 @@
           <a href="/student/entertainment#draw" class="btn btn-sm btn-outline-primary labeled-action">{{ icon('draw') }}<span>Draw</span></a>
           <a href="/student/entertainment#voice" class="btn btn-sm btn-outline-primary labeled-action">{{ icon('microphone') }}<span>Voice recorder</span></a>
         </div>
-        {% include "components/user_menu.html" %}
+        {% include "components/user_section.html" %}
       </div>
     </header>
     <div id="notice" role="status" aria-live="polite" hidden></div>

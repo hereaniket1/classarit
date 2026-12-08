@@ -13,6 +13,8 @@ from ..views import templates
 from ..services import notifications
 from ..services.content import terms_context
 from ..services.product_settings import setting_enabled, all_settings
+from ..services.student_invitations import invitation_from_connection
+from .database import auth_engine
 from .settings import get_settings, google_callback_url
 from .dependencies import current_user, require_dashboard_user
 from . import repository
@@ -37,7 +39,7 @@ class RegistrationVerify(BaseModel):
 
 class PasswordRegistration(BaseModel):
     full_name: str = Field(min_length=1, max_length=150)
-    phone: str = Field(min_length=5, max_length=30)
+    phone: str | None = Field(default=None, max_length=30)
     email: str = Field(min_length=3, max_length=254)
     account_type: Literal['INDIVIDUAL', 'ORGANIZATION', 'STUDENT']
     password: str = Field(min_length=10, max_length=128)
@@ -62,7 +64,7 @@ class PasswordLogin(BaseModel):
 
 class ProfileUpdate(BaseModel):
     full_name: str = Field(min_length=1, max_length=150)
-    phone: str = Field(min_length=5, max_length=30)
+    phone: str | None = Field(default=None, max_length=30)
     date_of_birth: date | None = None
     country: str | None = Field(default=None, max_length=100)
 
@@ -82,11 +84,14 @@ def sign_in(request, user):
     repository.revoke_session(request.session.get('sid'))
     sid = repository.create_session(user['id'])
     pending_invitation = request.session.get('pending_invitation')
+    pending_student_invitation = request.session.get('pending_student_invitation')
     invitation_review_next = request.session.get('invitation_review_next')
     request.session.clear()
     request.session.update(sid=sid, csrf=secrets.token_urlsafe(32))
     if pending_invitation:
         request.session['pending_invitation'] = pending_invitation
+    if pending_student_invitation:
+        request.session['pending_student_invitation'] = pending_student_invitation
     if invitation_review_next:
         request.session['invitation_review_next'] = invitation_review_next
 
@@ -119,6 +124,14 @@ def login_page(request: Request):
     if current_user(request):
         return RedirectResponse('/dashboard', status_code=303)
     product = all_settings()
+    student_invitation = None
+    if request.session.get('pending_student_invitation'):
+        token = request.session.get('pending_invitation')
+        with auth_engine().connect() as connection:
+            student_invitation = invitation_from_connection(connection, token)
+        if not student_invitation:
+            request.session.pop('pending_student_invitation', None)
+            request.session.pop('pending_invitation', None)
     return templates.TemplateResponse('login.html', {
         'request':request,
         'google_ready':settings.ready,
@@ -126,6 +139,7 @@ def login_page(request: Request):
         'invite_request_enabled':product['invite_request_enabled'],
         'email_verification_enabled':product['email_verification_enabled'],
         'invitation_pending':bool(request.session.get('pending_invitation')),
+        'student_invitation':student_invitation,
         'terms': terms_context(request),
     })
 
@@ -151,11 +165,14 @@ async def google_callback(request: Request):
         if not token.get('id_token') or not claims:
             raise repository.AccountUnavailable('Missing verified ID token')
         started_from_login = bool(request.session.get('google_login_started'))
-        user = await run_in_threadpool(repository.google_account, claims, request.session.get('pending_invitation'))
+        user = await run_in_threadpool(repository.google_account, claims, request.session.get('pending_invitation'), bool(request.session.get('pending_student_invitation')))
         await run_in_threadpool(record_terms, request, user, 'GOOGLE_LOGIN')
         await run_in_threadpool(sign_in, request, user)
         if started_from_login and user.get('is_new_user'):
             request.session['google_profile_required'] = True
+        elif request.session.get('pending_student_invitation'):
+            request.session.pop('pending_student_invitation', None)
+            request.session.pop('pending_invitation', None)
         return result(request, success=True)
     except repository.LinkingRequired:
         return result(request, message='Verify this account by email before connecting Google.')
@@ -172,6 +189,10 @@ def register_start(payload: RegistrationStart, request: Request, background_task
     if not payload.accepted_terms:
         return JSONResponse({'detail':'Accept the terms and conditions to continue.'}, status_code=422)
     try:
+        if request.session.get('pending_student_invitation'):
+            with auth_engine().connect() as connection:
+                if not invitation_from_connection(connection, request.session.get('pending_invitation'), payload.email):
+                    raise repository.AccountUnavailable('Use the invited student email address to continue.')
         challenge = repository.start_registration(payload.email, payload.full_name, payload.account_type, request.session.get('pending_invitation'))
         record_terms(request, challenge, 'EMAIL_OTP_SIGNUP')
         notifications.send_registration_otp(
@@ -190,8 +211,11 @@ def register_start(payload: RegistrationStart, request: Request, background_task
 @router.post('/auth/register/verify')
 def register_verify(payload: RegistrationVerify, request: Request):
     try:
-        user = repository.verify_registration(payload.challenge_id, payload.code, request.session.get('pending_invitation'))
+        user = repository.verify_registration(payload.challenge_id, payload.code, request.session.get('pending_invitation'), bool(request.session.get('pending_student_invitation')))
         sign_in(request, user)
+        if request.session.get('pending_student_invitation'):
+            request.session.pop('pending_student_invitation', None)
+            request.session.pop('pending_invitation', None)
         return {'ok': True}
     except repository.AccountUnavailable as error:
         return JSONResponse({'detail':str(error)}, status_code=400)
@@ -202,6 +226,10 @@ def password_register(payload: PasswordRegistration, request: Request, backgroun
     if not payload.accepted_terms:
         return JSONResponse({'detail':'Accept the terms and conditions to continue.'}, status_code=422)
     try:
+        if request.session.get('pending_student_invitation'):
+            with auth_engine().connect() as connection:
+                if not invitation_from_connection(connection, request.session.get('pending_invitation'), payload.email):
+                    raise repository.AccountUnavailable('Use the invited student email address to continue.')
         user = repository.start_password_registration(
             payload.email, payload.full_name, payload.phone, payload.password,
             payload.account_type, request.session.get('pending_invitation')
@@ -218,6 +246,9 @@ def password_register(payload: PasswordRegistration, request: Request, backgroun
                 'email': user['email'],
             }
         sign_in(request, user)
+        if request.session.get('pending_student_invitation'):
+            request.session.pop('pending_student_invitation', None)
+            request.session.pop('pending_invitation', None)
         return {'ok': True, 'verification_required': False}
     except repository.LinkingRequired:
         return JSONResponse({'detail':repository.ACCOUNT_EXISTS_MESSAGE}, status_code=409)
@@ -253,11 +284,15 @@ def google_profile_complete(payload: GoogleProfileCompletion, request: Request, 
     if not payload.accepted_terms:
         return JSONResponse({'detail':'Accept the terms and conditions to continue.'}, status_code=422)
     try:
+        account_type = 'STUDENT' if request.session.get('pending_student_invitation') else payload.account_type
         updated = repository.complete_google_profile(
-            user['id'], payload.full_name, payload.phone, payload.account_type
+            user['id'], payload.full_name, payload.phone, account_type
         )
         record_terms(request, updated, 'GOOGLE_PROFILE')
         request.session.pop('google_profile_required', None)
+        request.session.pop('pending_student_invitation', None)
+        if request.session.get('pending_invitation'):
+            request.session.pop('pending_invitation', None)
         return {'ok': True}
     except repository.AccountUnavailable as error:
         return JSONResponse({'detail':str(error)}, status_code=400)
@@ -266,8 +301,11 @@ def google_profile_complete(payload: GoogleProfileCompletion, request: Request, 
 @router.post('/auth/password/register/verify')
 def password_register_verify(payload: RegistrationVerify, request: Request):
     try:
-        user = repository.verify_registration(payload.challenge_id, payload.code, request.session.get('pending_invitation'))
+        user = repository.verify_registration(payload.challenge_id, payload.code, request.session.get('pending_invitation'), bool(request.session.get('pending_student_invitation')))
         sign_in(request, user)
+        if request.session.get('pending_student_invitation'):
+            request.session.pop('pending_student_invitation', None)
+            request.session.pop('pending_invitation', None)
         return {'ok': True}
     except repository.AccountUnavailable as error:
         return JSONResponse({'detail':str(error)}, status_code=400)
@@ -276,8 +314,21 @@ def password_register_verify(payload: RegistrationVerify, request: Request):
 @router.post('/auth/password/login')
 def password_login(payload: PasswordLogin, request: Request):
     try:
+        if request.session.get('pending_student_invitation'):
+            with auth_engine().connect() as connection:
+                invitation = invitation_from_connection(connection, request.session.get('pending_invitation'), payload.email)
+            if not invitation:
+                raise repository.AccountUnavailable('Use the invited student email address to continue.')
         user = repository.password_account(payload.email, payload.password)
+        if request.session.get('pending_student_invitation') and user.get('account_type') != 'STUDENT':
+            raise repository.AccountUnavailable('This invitation must be accepted with a student account.')
+        if request.session.get('pending_student_invitation') and not user.get('email_verified'):
+            raise repository.AccountUnavailable('Verify this email address before accepting the student invitation.')
+        if request.session.get('pending_student_invitation'):
+            repository.link_verified_student_contacts(user['id'])
         sign_in(request, user)
+        request.session.pop('pending_student_invitation', None)
+        request.session.pop('pending_invitation', None)
         return {'ok': True}
     except repository.AccountUnavailable as error:
         return JSONResponse({'detail':str(error)}, status_code=401)

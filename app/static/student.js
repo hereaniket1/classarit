@@ -1,6 +1,6 @@
 import "./account-dashboard.js";
 import { esc, notice, clearNotice } from "./workspaces/api.js?v=global-loading-20260930";
-import { mountStudentCalendar } from "./student-calendar.js?v=student-calendar";
+import { mountStudentCalendar } from "./student-calendar.js?v=student-reschedule-20261128-1";
 import { mountStudentPlanner } from "./student-planner.js";
 import { openStudentPopup } from "./student-popups.js";
 
@@ -12,6 +12,11 @@ const dateLabel = (value) => {
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(undefined, {
     month: "short", day: "numeric", year: "numeric",
   }).format(date);
+};
+const priceLabel = (item) => {
+  if (!item || item.pricing_type === "FREE" || item.price_amount == null) return "Free";
+  const unit = { PER_CLASS: "per class", MONTHLY: "per month", PACKAGE: "package" }[item.pricing_type] || "";
+  return `${item.currency || ""} ${Number(item.price_amount).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${unit}`.trim();
 };
 
 async function request(path, method = "GET", data) {
@@ -85,14 +90,15 @@ function initSearch(form) {
         <td><strong>${esc(item.name)}</strong><small>${esc([item.activity_name, item.level, item.description].filter(Boolean).join(" · ") || "Class")}</small></td>
         <td><strong>${esc(item.workspace_name || "—")}</strong><small>${esc(item.teachers || "Teacher not listed")}</small></td>
         <td><span class="class-mode">${esc(item.default_delivery_mode)}</span><small>${esc(item.location || "Online")}</small></td>
+        <td><span class="class-price">${esc(priceLabel(item))}</span></td>
         <td>${esc(item.seats_available)}<small>seats</small></td>
         <td><button class="btn btn-sm btn-primary" type="button" data-enroll="${esc(item.id)}"
-          ${item.enrolled || !item.seats_available ? "disabled" : ""}>
-          ${item.enrolled ? "Enrolled" : item.seats_available ? "Join class" : "Full"}
+          ${["ENROLLED", "PENDING"].includes(item.join_status) || !item.seats_available ? "disabled" : ""}>
+          ${item.join_status === "ENROLLED" ? "Enrolled" : item.join_status === "PENDING" ? "Request pending" : item.seats_available ? "Request to join" : "Full"}
         </button></td>
       </tr>`).join("");
       root.innerHTML = rows ? `<div class="student-results-table-wrap student-results-reveal"><table class="student-results-table">
-        <thead><tr><th>Class</th><th>Organization / teacher</th><th>Format / location</th><th>Seats</th><th></th></tr></thead>
+        <thead><tr><th>Class</th><th>Organization / teacher</th><th>Format / location</th><th>Price</th><th>Seats</th><th></th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>` : "";
     } catch (error) {
@@ -112,15 +118,15 @@ function initSearch(form) {
     if (!button || button.disabled) return;
     clearNotice();
     button.disabled = true;
-    button.textContent = "Joining…";
+    button.textContent = "Sending…";
     try {
-      await request(`/api/student/classes/${encodeURIComponent(button.dataset.enroll)}/enroll`, "POST");
-      button.textContent = "Enrolled";
-      notice("You are enrolled.");
+      await request(`/api/student/classes/${encodeURIComponent(button.dataset.enroll)}/request`, "POST");
+      button.textContent = "Request pending";
+      notice("Join request sent. The teacher will review it.");
       loadUpcoming();
     } catch (error) {
       button.disabled = false;
-      button.textContent = "Join class";
+      button.textContent = "Request to join";
       report(error, true);
     }
   });

@@ -13,6 +13,7 @@ from ..schemas import (
 )
 from ..services import organizations, queries, makeups, overview
 from ...services import notifications
+from ...services.in_app_notifications import notify_workspace_roles
 
 router = APIRouter(prefix="/api")
 
@@ -39,9 +40,16 @@ def delete_workspace(p: WorkspaceDeleteInput, a=Depends(access)):
 
 @router.post("/invitations/{token}/accept")
 def accept(
-    token: str, request: Request, db=Depends(transaction), user=Depends(require_user)
+    token: str, request: Request, background_tasks: BackgroundTasks,
+    db=Depends(transaction), user=Depends(require_user)
 ):
     result = organizations.accept_invite(db, user, token)
+    workspace = db.first("SELECT name FROM {s}.workspaces WHERE id=:w", w=result['workspace_id'])
+    notify_workspace_roles(db,result['workspace_id'],('OWNER',),'Team invitation accepted',
+        f"{user.get('full_name') or user.get('email') or 'A team member'} accepted the invitation to {workspace['name'] if workspace else 'your workspace'}.",
+        f"/workspaces/{result['workspace_id']}#settings",kind='STAFF_INVITATION_ACCEPTED',
+        entity_type='workspace',entity_id=result['workspace_id'],exclude_user_id=user['id'],
+        background_tasks=background_tasks)
     request.session.pop("pending_invitation", None)
     return result
 

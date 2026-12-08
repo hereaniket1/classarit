@@ -13,8 +13,10 @@ const paths = {
   makeup: '<path d="M3 10a9 9 0 1 1 2 8M3 3v7h7M12 7v5l3 2"/>',
   gear: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',
   reporting: '<path d="M4 19V5m0 14h17M8 16v-5m5 5V8m5 8v-3"/>',
+  payment: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h3"/>',
+  pricing: '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M15 9.5c-.7-1-1.6-1.5-3-1.5-1.7 0-3 1-3 2.2 0 3.6 6 1.2 6 4.2 0 1.2-1.2 2.1-3 2.1-1.4 0-2.4-.5-3-1.5"/>',
 };
-const aliases = {'class-student':'student',discovery:'classes',enroll:'student',event:'student',invite:'student',member:'gear',policy:'gear','edit-student':'edit','edit-program':'edit','edit-workspace':'edit','delete-workspace':'close','delete-program':'close','delete-session':'close','delete-venue':'close','delete-student':'close','delete-member':'close',reschedule:'session',cancel:'close',revoke:'close','end-enrollment':'close',release:'close',complete:'check',attendance:'check',grant:'makeup','disable-series':'close','restore-series':'makeup'};
+const aliases = {'class-student':'student',discovery:'classes',enroll:'student',event:'student',invite:'student',member:'gear',policy:'gear','edit-student':'edit','edit-program':'edit','edit-workspace':'edit','delete-workspace':'close','delete-program':'close','delete-session':'close','delete-venue':'close','delete-student':'close','delete-member':'close',reschedule:'session',cancel:'close',revoke:'close','end-enrollment':'close',release:'close',complete:'check',attendance:'check',grant:'makeup','disable-series':'close','restore-series':'makeup','approve-join-request':'check','decline-join-request':'close'};
 export function icon(action) {
   return `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths[aliases[action] || action] || paths.plus}</svg>`;
 }

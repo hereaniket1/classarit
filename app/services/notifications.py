@@ -10,11 +10,11 @@ from .product_settings import setting_enabled
 
 def _queue(background_tasks: BackgroundTasks | None, to, subject, html, text=None):
     if not setting_enabled("notification_emails_enabled", True):
-        return
+        return False
     if background_tasks is not None:
         background_tasks.add_task(send_email_safely, to, subject, html, text)
-    else:
-        send_email_safely(to, subject, html, text)
+        return True
+    return bool(send_email_safely(to, subject, html, text))
 
 
 def send_registration_otp(background_tasks: BackgroundTasks | None, email, full_name, code):

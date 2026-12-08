@@ -20,6 +20,7 @@ from .routes.dashboard import router as dashboard_router
 from .routes.executive import router as executive_router
 from .routes.admissions import router as admissions_router
 from .routes.student import router as student_router
+from .routes.notifications import router as notifications_router
 from .workspaces.routes import router as workspace_router
 from .routes.teaching import router as teaching_router
 from .config import PROJECT_DIR, UPLOAD_DIR
@@ -27,12 +28,16 @@ from .database import Base, engine, get_db
 from .services.ownership import upgrade_local_ownership, get_teacher
 from .services.telemetry import record_api_metric
 from .services.admissions import retry_owner_notifications
+from .services.in_app_notifications import ensure_schema as ensure_notification_schema
+from .services.student_invitations import ensure_schema as ensure_student_invitation_schema
 from . import models
 
 
 @asynccontextmanager
 async def lifespan(app):
     Base.metadata.create_all(bind=engine)
+    ensure_notification_schema()
+    ensure_student_invitation_schema()
     upgrade_local_ownership(engine)
     async def retry_invitation_emails():
         while True:
@@ -60,6 +65,7 @@ app.include_router(public_router)
 app.include_router(auth_router)
 app.include_router(dashboard_router)
 app.include_router(student_router)
+app.include_router(notifications_router)
 app.include_router(executive_router)
 app.include_router(admissions_router)
 app.include_router(teaching_router)

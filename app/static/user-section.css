@@ -1,0 +1,128 @@
+/* Shared signed-in account controls used by every authenticated page. */
+.workspace-sidebar nav .workspace-nav-link {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px;
+  margin: 0; padding: 12px; border: 0; border-radius: 9px; background: none;
+  color: #55657e; font-family: inherit; font-size: 13px; font-weight: 650; line-height: 1.25;
+  text-align: left; text-decoration: none; cursor: pointer;
+}
+.workspace-sidebar nav .workspace-nav-link:hover,
+.workspace-sidebar nav .workspace-nav-link.active,
+.workspace-sidebar nav button:hover,
+.workspace-sidebar nav button.active { color: #1456e8; background: #edf4ff; }
+.workspace-sidebar nav .workspace-nav-link .ui-icon { display: block; width: 18px; height: 18px; flex: 0 0 18px; color: #6f83a4; }
+.workspace-sidebar nav .workspace-nav-link:hover .ui-icon,
+.workspace-sidebar nav .workspace-nav-link.active .ui-icon { color: #245bff; }
+.notification-item {
+  display: grid; gap: 3px; padding: 10px 8px; border-bottom: 1px solid #edf1f6;
+  border-radius: 8px; color: #253754; text-decoration: none;
+}
+.notification-item:hover { background: #f5f8ff; }
+.notification-item.is-unread { background: #f1f6ff; }
+.notification-item strong { font-size: 13px; }
+.notification-item span { color: #687a93; font-size: 12px; }
+.notification-item time { color: #91a0b4; font-size: 10px; }
+.notification-empty { padding: 18px 8px; color: #7b889d; font-size: 12px; }
+.global-user-controls {
+  position: relative;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  flex: 0 0 auto;
+  margin-left: auto;
+  min-width: 0;
+}
+.global-user-controls .notification-center,
+.global-user-controls .user-dropdown { position: relative; flex: 0 0 auto; }
+.global-user-controls .notification-center { display: inline-flex; z-index: 2; }
+.global-user-controls .notification-trigger {
+  position: relative; display: grid; place-items: center; width: 42px; height: 42px;
+  padding: 0; border: 1px solid #dce5f4; border-radius: 13px; background: #fff;
+  color: #245bff; cursor: pointer; transition: background .16s ease, border-color .16s ease, transform .16s ease;
+}
+.global-user-controls .notification-trigger:hover { background: #eef3ff; border-color: #bdceff; transform: translateY(-1px); }
+.global-user-controls .notification-trigger:focus-visible,
+.global-user-controls .user-dropdown summary:focus-visible { outline: 2px solid #245bff; outline-offset: 3px; }
+.global-user-controls .notification-bell { display: grid; place-items: center; }
+.global-user-controls .notification-bell .ui-icon { width: 19px; height: 19px; }
+.global-user-controls .notification-count {
+  position: absolute; top: -6px; right: -6px; display: grid; place-items: center;
+  min-width: 19px; height: 19px; padding: 0 4px; border: 2px solid #f5f8fd;
+  border-radius: 999px; background: #e34855; color: #fff; font-size: 10px; font-weight: 800;
+}
+.global-user-controls .notification-panel,
+.global-user-controls .user-dropdown-panel {
+  position: absolute; top: calc(100% + 9px); right: 0; z-index: 80;
+  border: 1px solid #dce5f4; border-radius: 15px; background: #fff;
+  box-shadow: 0 14px 42px #1a315324;
+}
+.global-user-controls .notification-panel { width: 350px; max-width: calc(100vw - 24px); padding: 10px; }
+.global-user-controls .notification-panel-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 8px 10px; border-bottom: 1px solid #e7edf6; }
+.global-user-controls .notification-panel-heading button { border: 0; background: none; color: #245bff; font-size: 11px; cursor: pointer; }
+.global-user-controls .notification-list { max-height: 360px; overflow: auto; }
+.global-user-controls .notification-item { display: grid; gap: 3px; padding: 10px 8px; border-bottom: 1px solid #edf1f6; border-radius: 8px; color: #253754; text-decoration: none; }
+.global-user-controls .notification-item:hover { background: #f5f8ff; }
+.global-user-controls .notification-item.is-unread { background: #f1f6ff; }
+.global-user-controls .notification-item strong { font-size: 13px; }
+.global-user-controls .notification-item span { color: #687a93; font-size: 12px; }
+.global-user-controls .notification-item time { color: #91a0b4; font-size: 10px; }
+.global-user-controls .notification-empty { padding: 18px 8px; color: #7b889d; font-size: 12px; }
+.global-user-controls .user-dropdown { z-index: 1; }
+.global-user-controls .user-dropdown > summary {
+  display: flex; align-items: center; gap: 10px; list-style: none; cursor: pointer;
+  min-height: 48px; padding: 6px 12px 6px 7px; border: 1px solid #dce5f4;
+  border-radius: 15px; background: #fff; color: #18233b; font-size: 14px; font-weight: 600;
+}
+.global-user-controls .user-dropdown > summary::-webkit-details-marker { display: none; }
+.global-user-controls .account-avatar {
+  display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px; margin: 0;
+  border-radius: 50%; background: linear-gradient(145deg,#1761ff,#86a8ff); color: #fff;
+  box-shadow: 0 5px 14px #1761ff38; font-size: 14px; font-weight: 700;
+}
+.global-user-controls .user-menu-name { display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.global-user-controls .user-chevron { width: 19px; height: 19px; flex: 0 0 auto; color: #71809a; transition: transform .2s ease; }
+.global-user-controls .user-dropdown summary:hover .user-chevron,
+.global-user-controls .user-dropdown summary:focus-visible .user-chevron { transform: translateY(3px); }
+.global-user-controls .user-dropdown[open] .user-chevron { transform: rotate(180deg); }
+.global-user-controls .user-dropdown-panel { width: 310px; max-width: calc(100vw - 24px); max-height: 75dvh; overflow-y: auto; padding: 12px; }
+.global-user-controls .user-menu-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px 12px; overflow-wrap: anywhere; }
+.global-user-controls .user-menu-heading small { display: block; margin-top: 4px; color: #7b889d; font-size: 11px; }
+.global-user-controls .edit-profile-link { color: #245bff; font-size: 12px; text-decoration: none; white-space: nowrap; }
+.global-user-controls .user-dropdown-panel > a,
+.global-user-controls .user-dropdown-panel > button,
+.global-user-controls .user-workspace-controls > a,
+.global-user-controls .user-workspace-controls > button {
+  display: block; width: 100%; margin: 0; padding: 10px; border: 0; border-radius: 8px;
+  background: transparent; color: #253754; font-size: 13px; text-align: left; text-decoration: none;
+}
+.global-user-controls .user-dropdown-panel a:hover,
+.global-user-controls .user-dropdown-panel button:hover { background: #eef3ff; }
+.global-user-controls .user-dropdown-panel button:disabled { opacity: .6; }
+.global-user-controls .user-workspace-controls:has(.workspace-picker) { margin-top: 8px; padding-top: 12px; border-top: 1px solid #e6ecf5; }
+.global-user-controls .user-workspace-controls .workspace-picker { display: block; width: 100%; margin: 0; padding: 0 10px 10px; }
+.global-user-controls .user-workspace-controls .workspace-picker > svg { display: none; }
+.global-user-controls .user-workspace-controls .workspace-picker span { display: block; margin-bottom: 7px; }
+.global-user-controls .user-workspace-controls .workspace-picker select { width: 100%; min-width: 0; font-size: 13px; }
+.global-user-controls .user-dropdown-panel > #logout { margin-top: 12px; padding-top: 14px; border-top: 1px solid #e6ecf5; border-radius: 0; color: #b43b49; }
+@media (max-width: 760px) {
+  .global-user-controls { gap: 7px; }
+  .global-user-controls .user-dropdown > summary { min-height: 42px; gap: 6px; padding: 5px 8px 5px 5px; }
+  .global-user-controls .user-dropdown .account-avatar { flex-basis: 32px; width: 32px; height: 32px; }
+  .global-user-controls .user-menu-name { max-width: 112px; }
+}
+@media (max-width: 520px) {
+  .global-user-controls { gap: 6px; }
+  .global-user-controls .notification-trigger { width: 38px; height: 38px; }
+  .global-user-controls .user-dropdown > summary { font-size: 12px; }
+  .global-user-controls .user-dropdown .account-avatar { flex-basis: 30px; width: 30px; height: 30px; }
+  .global-user-controls .user-menu-name { max-width: 82px; }
+  .global-user-controls .user-chevron { width: 16px; height: 16px; }
+  .global-user-controls .notification-panel { right: -115px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .global-user-controls .notification-trigger,
+  .global-user-controls .user-chevron { transition: none; }
+  .global-user-controls .notification-trigger:hover,
+  .global-user-controls .user-dropdown summary:hover .user-chevron { transform: none; }
+}

@@ -14,13 +14,13 @@
     <link rel="stylesheet" href="/static/workspace.css" />
     <link rel="stylesheet" href="/static/account-dashboard.css" />
     <script src="/static/loading.js?v=global-loading-20260930" defer></script>
-    <script type="module" src="/static/workspaces/main.js?v=global-loading-20260930"></script>
+    <script type="module" src="/static/workspaces/main.js?v=workspace-notifications-tab-20261129"></script>
     <link rel="stylesheet" href="/static/responsive.css?v=global-loading-20260930">
   <script src="/static/responsive.js" defer></script>
     <link rel="stylesheet" href="/static/workspace-compact.css?v=password-profile-20260917">
     <link rel="stylesheet" href="/static/theme.css?v=landing-theme-20260930">
-<link rel="stylesheet" href="/static/ui-refresh.css">
-  <script src="/static/user-menu.js" defer></script>
+<link rel="stylesheet" href="/static/ui-refresh.css?v=user-section-20261128-2">
+  {% include "components/user_section_assets.html" %}
 </head>
   <body
     data-workspace="{{ workspace.id if workspace else '' }}"
@@ -29,32 +29,16 @@
     data-owner-view="{{ 'true' if owner_view else 'false' }}"
   >
     <div class="workspace-shell">
-      <aside class="workspace-sidebar">
-        <a class="workspace-brand" href="{{ '/workspaces/' ~ workspace.id ~ '#dashboard' if workspace else '/dashboard' }}" {% if workspace %}data-workspace-dashboard{% endif %}
-          ><span class="brand-mark">C</span> Classarit</a
-        >
-        {% if workspace %}
-
-        <nav aria-label="Workspace sections">
-          {% if teacher_only %}
-            {% set sections = [('dashboard','Dashboard'),('classes','My classes'),('sessions','My schedule & attendance'),('settings','Settings')] %}
-          {% else %}
-            {% set sections = [('dashboard','Dashboard'),('calendar','Calendar'),('classes','Classes & events'),('students','Students'),('sessions','Schedule & attendance'),('venues','Venues')] %}{% if owner_view %}{% set sections = sections + [('reporting','Reporting')] %}{% endif %}{% set sections = sections + [('settings','Settings')] %}
-          {% endif %}
-          {% for key,title in sections %}<button type="button" data-tab="{{ key }}" title="{{ title }}">{{ icon({'dashboard':'reporting','calendar':'calendar','classes':'classes','students':'students','sessions':'calendar','venues':'venue','reporting':'reporting','settings':'gear'}[key]) }}<span>{{ title }}</span></button>{% endfor %}
-          {% if executive_access %}<a class="account-nav executive-link" href="/executive">Executive dashboard</a>{% endif %}
-        </nav>
-        {% elif executive_access %}
-        <a class="account-nav executive-link" href="/executive">Executive dashboard</a>
-        {% endif %}
-      </aside>
+      {% set sidebar_active = '' %}
+      {% include "components/workspace_sidebar.html" %}
       <main class="workspace-main">
         <header class="workspace-user-header">
           <div class="workspace-heading-row">
             <div class="workspace-heading"><div class="workspace-name-actions"><h1 title="{{ workspace.name if workspace else 'Welcome to Classarit' }}">{{ workspace.name if workspace else 'Welcome to Classarit' }}</h1>
-          {% if workspace and not teacher_only %}
+          {% if workspace %}
               <div class="quick-actions" role="group" aria-label="Quick add">
                 <span class="quick-actions-label">Quick add</span>
+          {% if not teacher_only %}
                 <button type="button" class="btn btn-sm btn-outline-primary labeled-action quick-action" data-action="student" aria-label="Add student" title="Add student" disabled>
                   {{ icon('students') }}<span>Student</span>
                 </button>
@@ -64,11 +48,15 @@
                 <button type="button" class="btn btn-sm btn-outline-primary labeled-action quick-action" data-action="session" aria-label="Schedule classes" title="Schedule classes" disabled>
                   {{ icon('calendar') }}<span>Schedule</span>
                 </button>
+          {% endif %}
+                <button type="button" class="btn btn-sm btn-outline-primary labeled-action quick-action" data-action="payment" aria-label="Record offline payment" title="Record offline payment" disabled>
+                  {{ icon('payment') }}<span>Payment</span>
+                </button>
               </div>
           {% endif %}
             </div>
             {% if workspace %}<time id="workspace-clock" data-timezone="{{ workspace.timezone }}"></time>{% endif %}</div>
-            {% include "components/user_menu.html" %}
+            {% include "components/user_section.html" %}
           </div>
 
         </header>

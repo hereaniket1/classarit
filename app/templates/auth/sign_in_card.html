@@ -1,7 +1,7 @@
   <section class="login-card" id="sign-in" aria-labelledby="login-title">
     <div class="auth-login-content">
-    <div class="brand-mark">C</div><h2 id="login-title">{% if invitation_pending %}Log in to accept your invitation{% else %}Welcome back{% endif %}</h2>
-    <p class="text-muted">{% if invitation_pending %}Use the email address your team invited. After login, you’ll return to the invitation.{% else %}Your classes and schedules are right where you left them.{% endif %}</p>
+    <div class="brand-mark">C</div><h2 id="login-title">{% if student_invitation %}Complete your student profile{% elif invitation_pending %}Log in to accept your invitation{% else %}Welcome back{% endif %}</h2>
+    <p class="text-muted">{% if student_invitation %}You were invited to {{ student_invitation.workspace_name }}. Create a student account with this email address to complete your profile.{% elif invitation_pending %}Use the email address your team invited. After login, you’ll return to the invitation.{% else %}Your classes and schedules are right where you left them.{% endif %}</p>
     <form id="password-login-form" class="password-login-form">
       <label>Email<input class="form-control" name="email" type="email" autocomplete="email" placeholder="you@example.com" required maxlength="254"></label>
       <label for="login-password">Password</label><div class="password-control"><input id="login-password" class="form-control" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required maxlength="128"><button type="button" class="password-toggle" data-toggle-password="login-password" aria-label="Show password" aria-pressed="false" title="Show password"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
@@ -41,10 +41,15 @@
       <div class="signup-heading"><h3>Create your account</h3><button type="button" class="inline-button" data-close-signup aria-label="Close signup">Close</button></div>
       {% if not invite_request_enabled or invitation_pending %}
       <form id="signup-start-form">
-        <label>Full name<input class="form-control" name="full_name" autocomplete="name" required maxlength="150"></label>
-        <label>Phone number<input class="form-control" name="phone" type="tel" autocomplete="tel" required minlength="5" maxlength="30"></label>
+        <label>Full name<input class="form-control" name="full_name" autocomplete="name" required maxlength="150" value="{{ student_invitation.full_name if student_invitation else '' }}"></label>
+        <label>Phone number <span class="field-optional">Optional</span><input class="form-control" name="phone" type="tel" autocomplete="tel" maxlength="30" value="{{ student_invitation.phone if student_invitation else '' }}"></label>
+        {% if student_invitation %}
+        <label>Email<input class="form-control" name="email" type="email" autocomplete="email" required maxlength="254" value="{{ student_invitation.email }}" readonly></label>
+        <input type="hidden" name="account_type" value="STUDENT">
+        {% else %}
         <label>Email<input class="form-control" name="email" type="email" autocomplete="email" required maxlength="254"></label>
         <label>Account type<select class="form-select" name="account_type" required><option value="" selected disabled>Choose account type</option><option value="INDIVIDUAL">Individual teacher · one workspace</option><option value="ORGANIZATION">Organization · up to three workspaces</option><option value="STUDENT" >Student · always free</option></select></label>
+        {% endif %}
         <label>Password<input class="form-control" name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="128"></label>
         <p class="password-help">Use at least 10 characters. You can add birth date and country later from Profile.</p>
         <label class="terms-check"><input type="checkbox" name="accepted_terms" value="true" required> I accept the <button type="button" class="terms-link" data-terms-open>Classarit terms and conditions</button></label>

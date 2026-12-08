@@ -117,6 +117,8 @@ def _link_verified_contacts(conn, user_id, email):
                 FROM {s}.students st
                 WHERE st.linked_user_id IS NULL
                   AND lower(btrim(st.email))=:email
+                  AND EXISTS (SELECT 1 FROM {s}.app_users student_user
+                      WHERE student_user.id=:user_id AND student_user.account_type='STUDENT')
                   AND NOT EXISTS (
                     SELECT 1 FROM {s}.students linked
                     WHERE linked.workspace_id=st.workspace_id
@@ -129,6 +131,18 @@ def _link_verified_contacts(conn, user_id, email):
         ),
         {"user_id": user_id, "email": email},
     )
+    conn.execute(text(f"""UPDATE {s}.students st SET
+        full_name=COALESCE(NULLIF(u.full_name,''),st.full_name),
+        phone=COALESCE(NULLIF(u.phone,''),st.phone),
+        date_of_birth=COALESCE(u.date_of_birth,st.date_of_birth)
+        FROM {s}.app_users u WHERE st.linked_user_id=u.id AND u.id=:user_id
+          AND u.account_type='STUDENT'"""), {'user_id': user_id})
+    conn.execute(text(f"""UPDATE {s}.student_invitations i SET status='ACCEPTED',
+        accepted_by=:u,accepted_at=CURRENT_TIMESTAMP FROM {s}.students st
+        WHERE i.workspace_id=st.workspace_id AND i.student_id=st.id AND i.status='PENDING'
+          AND i.expires_at>CURRENT_TIMESTAMP AND lower(btrim(i.email))=:email
+          AND lower(btrim(st.email))=:email AND st.linked_user_id=:u"""),
+        {'u': user_id, 'email': email})
     conn.execute(
         text(
             f"""UPDATE {s}.guardians SET linked_user_id=:user_id
@@ -138,7 +152,22 @@ def _link_verified_contacts(conn, user_id, email):
     )
 
 
-def google_account(claims, invitation_token=None):
+def link_verified_student_contacts(user_id, connection=None):
+    s = schema_name()
+    def link(conn):
+        row = conn.execute(text(f"""SELECT e.email FROM {s}.app_users u
+            JOIN {s}.user_emails e ON e.app_user_id=u.id AND e.is_primary=true AND e.verified_at IS NOT NULL
+            WHERE u.id=:id AND u.account_type='STUDENT'"""), {'id': UUID(str(user_id))}).mappings().first()
+        if row:
+            _link_verified_contacts(conn, user_id, str(row['email']).lower())
+    if connection is not None:
+        link(connection)
+    else:
+        with auth_engine().begin() as conn:
+            link(conn)
+
+
+def google_account(claims, invitation_token=None, student_invitation_required=False):
     """Resolve Google identity; link only to an already verified email account."""
     subject = claims.get("sub")
     email = (claims.get("email") or "").strip().lower()
@@ -149,7 +178,11 @@ def google_account(claims, invitation_token=None):
     for attempt in range(2):
         try:
             with auth_engine().begin() as conn:
-                row = conn.execute(text(f'''SELECT u.id, u.full_name, u.status FROM {s}.app_users u
+                if student_invitation_required:
+                    from ..services.student_invitations import invitation_from_connection
+                    if not invitation_from_connection(conn, invitation_token, email):
+                        raise AccountUnavailable('Use the invited student email address to continue.')
+                row = conn.execute(text(f'''SELECT u.id, u.full_name, u.status, u.account_type FROM {s}.app_users u
                     JOIN {s}.auth_identities i ON i.app_user_id=u.id
                     WHERE i.provider='GOOGLE' AND i.provider_subject=:sub FOR UPDATE OF u'''),
                     {"sub": subject}).mappings().first()
@@ -157,6 +190,8 @@ def google_account(claims, invitation_token=None):
                 if row:
                     if row['status'] != 'ACTIVE':
                         raise AccountUnavailable("Account is not active")
+                    if student_invitation_required and row.get('account_type') != 'STUDENT':
+                        raise AccountUnavailable('This invitation must be accepted with a student account.')
                     user_id = row['id']
                     conn.execute(text(f'''UPDATE {s}.auth_identities SET provider_email=:email,
                         provider_email_verified=true WHERE provider='GOOGLE' AND provider_subject=:sub'''),
@@ -166,7 +201,7 @@ def google_account(claims, invitation_token=None):
                                           "picture": claims.get('picture')})
                 else:
                     existing = conn.execute(
-                        text(f'''SELECT e.app_user_id,e.verified_at,u.status
+                        text(f'''SELECT e.app_user_id,e.verified_at,u.status,u.account_type
                         FROM {s}.user_emails e JOIN {s}.app_users u ON u.id=e.app_user_id
                         WHERE lower(e.email::text)=:email FOR UPDATE OF u'''),
                         {"email": email},
@@ -174,6 +209,8 @@ def google_account(claims, invitation_token=None):
                     if existing:
                         if not existing["verified_at"] or existing["status"] != "ACTIVE":
                             raise LinkingRequired("Verify the existing account before linking Google")
+                        if student_invitation_required and existing.get('account_type') != 'STUDENT':
+                            raise AccountUnavailable('This invitation must be accepted with a student account.')
                         user_id = existing["app_user_id"]
                         conn.execute(
                             text(f'''UPDATE {s}.app_users
@@ -264,7 +301,7 @@ def password_account(email, password):
     with auth_engine().begin() as conn:
         row = conn.execute(
             text(
-                f"""SELECT u.id,u.status,p.password_hash
+                f"""SELECT u.id,u.status,u.account_type,p.password_hash,e.verified_at
                 FROM {s}.user_emails e
                 JOIN {s}.app_users u ON u.id=e.app_user_id
                 JOIN {s}.password_credentials p ON p.app_user_id=u.id
@@ -291,7 +328,8 @@ def password_account(email, password):
                 ),
                 {"hash": PASSWORD_HASHER.hash(password), "id": row["id"]},
             )
-        return {"id": str(row["id"]), "email": email}
+        return {"id": str(row["id"]), "email": email, "account_type": row.get("account_type"),
+                "email_verified": row.get("verified_at") is not None}
 
 
 def _new_challenge(conn, user_id, email, purpose):
@@ -329,15 +367,18 @@ def start_password_registration(email, full_name, phone, password, account_type,
     phone = (phone or "").strip()
     if not name:
         raise AccountUnavailable("Enter your full name")
-    if not 5 <= len(phone) <= 30:
+    if phone and not 5 <= len(phone) <= 30:
         raise AccountUnavailable("Enter a valid phone number")
     password = validate_password(password)
     password_hash = PASSWORD_HASHER.hash(password)
-    verification_required = setting_enabled("email_verification_enabled", True)
     s = schema_name()
     try:
         with auth_engine().begin() as conn:
             approved_type = admission_type(conn, email, invitation_token)
+            from ..services.student_invitations import invitation_from_connection
+            verification_required = setting_enabled("email_verification_enabled", True) or bool(
+                invitation_from_connection(conn, invitation_token, email)
+            )
             account_type = resolve_account_type(account_type, approved_type)
             existing = conn.execute(
                 text(
@@ -469,7 +510,7 @@ def _verified_challenge(conn, challenge_id, code, purpose, user_id=None):
     return row
 
 
-def verify_email(challenge_id, code, user_id=None, invitation_token=None):
+def verify_email(challenge_id, code, user_id=None, invitation_token=None, student_invitation_required=False):
     s = schema_name()
     purpose = "EMAIL_VERIFY" if user_id else "REGISTRATION_EMAIL_OTP"
     invalid_error = None
@@ -480,6 +521,10 @@ def verify_email(challenge_id, code, user_id=None, invitation_token=None):
             invalid_error = error
         else:
             if not user_id:
+                if student_invitation_required:
+                    from ..services.student_invitations import invitation_from_connection
+                    if not invitation_from_connection(conn, invitation_token, str(row['target_email']).lower()):
+                        raise AccountUnavailable('This student invitation has expired or the email does not match.')
                 approved_type = admission_type(conn, str(row['target_email']).lower(), invitation_token)
                 resolve_account_type(row['account_type'], approved_type)
             conn.execute(
@@ -532,6 +577,12 @@ def complete_google_profile(user_id, full_name, phone=None, account_type=None):
             {"id": UUID(str(user_id)), "name": name[:150], "phone": phone,
              'account_type': account_type},
         )
+        if account_type == 'STUDENT':
+            verified_email = conn.execute(text(f"""SELECT email FROM {s}.user_emails
+                WHERE app_user_id=:id AND is_primary=true AND verified_at IS NOT NULL"""),
+                {'id': UUID(str(user_id))}).mappings().first()
+            if verified_email:
+                _link_verified_contacts(conn, user_id, str(verified_email['email']).lower())
     return session_profile(user_id)
 
 
@@ -541,7 +592,7 @@ def update_profile(user_id, full_name, phone, date_of_birth=None, country=None):
     country = (country or "").strip() or None
     if not name:
         raise AccountUnavailable("Enter your full name")
-    if not 5 <= len(phone) <= 30:
+    if phone and not 5 <= len(phone) <= 30:
         raise AccountUnavailable("Enter a valid phone number")
     if country and not 2 <= len(country) <= 100:
         raise AccountUnavailable("Enter a valid country")
@@ -562,6 +613,12 @@ def update_profile(user_id, full_name, phone, date_of_birth=None, country=None):
                 "country": country,
             },
         )
+        conn.execute(text(f"""UPDATE {s}.students st SET full_name=:name,phone=:phone,
+            date_of_birth=:dob WHERE st.linked_user_id=:id AND EXISTS (
+                SELECT 1 FROM {s}.app_users u JOIN {s}.user_emails e ON e.app_user_id=u.id
+                WHERE u.id=:id AND u.account_type='STUDENT' AND e.is_primary=true AND e.verified_at IS NOT NULL)"""),
+            {'id': UUID(str(user_id)), 'name': name[:150], 'phone': phone,
+             'dob': date_of_birth})
     return session_profile(user_id)
 
 
@@ -638,5 +695,6 @@ def start_registration(email, full_name, account_type, invitation_token=None):
     return {"id": str(user_id), "challenge_id": str(challenge_id), "email": email, "full_name": name, "code": code}
 
 
-def verify_registration(challenge_id, code, invitation_token=None):
-    return verify_email(challenge_id, code, invitation_token=invitation_token)
+def verify_registration(challenge_id, code, invitation_token=None, student_invitation_required=False):
+    return verify_email(challenge_id, code, invitation_token=invitation_token,
+                        student_invitation_required=student_invitation_required)

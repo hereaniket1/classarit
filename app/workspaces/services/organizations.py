@@ -494,6 +494,7 @@ def delete_workspace(a, payload):
         "recurring_session_series",
         "enrollments",
         "student_guardians",
+        "student_invitations",
         "guardians",
         "students",
         "program_teachers",

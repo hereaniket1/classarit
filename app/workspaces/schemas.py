@@ -104,13 +104,18 @@ class VenueInput(Input):
 
 class StudentInput(Input):
     full_name: str = Field(min_length=1, max_length=150)
-    date_of_birth: date | None = None
-    email: str | None = None
-    phone: str | None = None
-    notes: str | None = None
-    guardian_name: str | None = None
-    guardian_email: str | None = None
-    guardian_phone: str | None = None
+    email: str | None = Field(default=None, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+    phone: str | None = Field(default=None, max_length=30)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_student_email(cls, value):
+        return value.strip().lower() if isinstance(value, str) and value.strip() else None
+
+    @field_validator("phone", mode="before")
+    @classmethod
+    def normalize_student_phone(cls, value):
+        return value.strip() if isinstance(value, str) and value.strip() else None
 
 
 class ProgramInput(Input):
@@ -129,7 +134,14 @@ class ProgramInput(Input):
     default_meeting_url: str | None = None
     default_venue_id: UUID | None = None
     default_space_id: UUID | None = None
+    pricing_type: Literal["FREE", "PER_CLASS", "MONTHLY", "PACKAGE"] = "FREE"
+    price_amount: float | None = Field(default=None, ge=0, le=100000000)
     teacher_ids: list[UUID] = Field(default_factory=list)
+
+
+class ProgramPricingInput(Input):
+    pricing_type: Literal["FREE", "PER_CLASS", "MONTHLY", "PACKAGE"] = "FREE"
+    price_amount: float | None = Field(default=None, ge=0, le=100000000)
 
 
 class EnrollmentInput(Input):
@@ -221,3 +233,19 @@ class PolicyInput(Input):
 
 class TeacherAssignmentInput(Input):
     teacher_ids: list[UUID] = Field(min_length=1)
+
+
+class JoinRequestDecisionInput(Input):
+    decision: Literal["APPROVE", "DECLINE"]
+    note: str | None = Field(default=None, max_length=500)
+
+
+class OfflinePaymentInput(Input):
+    student_id: UUID
+    program_id: UUID
+    session_id: UUID | None = None
+    amount: float = Field(ge=0, le=100000000)
+    payment_date: date
+    payment_method: Literal["CASH", "UPI", "BANK_TRANSFER", "CARD", "OTHER"] = "OTHER"
+    transaction_number: str | None = Field(default=None, max_length=120)
+    notes: str | None = Field(default=None, max_length=1000)

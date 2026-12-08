@@ -18,6 +18,10 @@ def admission_type(conn, email, invitation_token=None):
     Existing authenticated users never pass through this gate.
     """
     s = schema_name()
+    if invitation_token:
+        from .student_invitations import invitation_from_connection
+        if invitation_from_connection(conn, invitation_token, email):
+            return 'STUDENT'
     if not setting_enabled('invite_request_enabled', False):
         return None
     if invitation_token and len(invitation_token) <= 100:
@@ -90,6 +94,17 @@ def _notify_owner(request_id, base_url):
                            {'id': request_id}).mappings().first()
         if not row or row['owner_notified_at'] or not row.get('email_verified_at'):
             return
+        # The owner can control event email delivery from the executive
+        # notification preferences. Treat an intentional opt-out as complete
+        # so the retry worker does not keep trying to deliver it.
+        from ..workspaces.db import Store
+        from .in_app_notifications import ensure_table
+        store = Store(conn)
+        ensure_table(store)
+        preference = store.first("SELECT email_enabled FROM {s}.notification_preferences WHERE event_type='INVITATION_REQUEST'")
+        if preference and not preference['email_enabled']:
+            conn.execute(text(f'UPDATE {schema_name()}.interest SET owner_notified_at=CURRENT_TIMESTAMP WHERE id=:id'), {'id': request_id})
+            return
         link = escape(base_url.rstrip('/') + '/invitation-review/' + str(row['id']), quote=True)
         _deliver('aniketpathak1@gmail.com', 'Verified Classarit access request',
                  '<h2>Verified access request</h2>' + _details(row) +
@@ -150,6 +165,22 @@ def verify_request(challenge_id, code, base_url):
             invalid = True
         else:
             conn.execute(text(f'UPDATE {schema_name()}.interest SET email_verified_at=COALESCE(email_verified_at,CURRENT_TIMESTAMP) WHERE id=:id'), {'id':row['id']})
+            # The approval queue is actionable in-app as well as by the existing owner email.
+            from ..workspaces.db import Store
+            from .in_app_notifications import create as create_notification, ensure_table
+            store = Store(conn)
+            ensure_table(store)
+            owners = store.all(f"""SELECT DISTINCT u.id FROM {schema_name()}.app_users u
+                JOIN {schema_name()}.user_emails e ON e.app_user_id=u.id
+                WHERE lower(e.email::text)='aniketpathak1@gmail.com' AND u.status='ACTIVE'""")
+            for owner in owners:
+                existing = store.first(f"""SELECT id FROM {schema_name()}.notifications
+                    WHERE user_id=:u AND kind='INVITATION_REQUEST' AND entity_type='invitation_request' AND entity_id=:id LIMIT 1""",
+                    u=owner['id'], id=row['id'])
+                if not existing:
+                    summary = f"{row['full_name']} ({row['email']}) requested {row['usage_type']} access from {row['country']}."
+                    create_notification(store, owner['id'], 'New invitation request', summary,
+                        '/executive', kind='INVITATION_REQUEST', entity_type='invitation_request', entity_id=row['id'])
     if invalid:
         raise HTTPException(400, 'Incorrect verification code.')
     # Verification stays committed even if delivery fails; the same code can retry delivery until expiry.
